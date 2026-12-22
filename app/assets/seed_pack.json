@@ -1,0 +1,325 @@
+{
+  "schema_version": 1,
+  "pack_id": "pack_2026-12-22",
+  "generated_at": "2026-12-22T02:00:00Z",
+  "articles": [
+    {
+      "id": "seed_asahi_green_energy_2026",
+      "source_id": "asahi",
+      "source_name": "朝日新聞",
+      "language": "ja",
+      "script": "ja",
+      "url": "https://www.asahi.com/articles/seed-green-energy-2026",
+      "published_at": "2026-12-22T01:30:00Z",
+      "title": "再生可能エネルギーの利用が全国で拡大",
+      "title_vi": "Việc sử dụng năng lượng tái tạo mở rộng trên toàn quốc",
+      "level_summary": {
+        "dominant": "N3",
+        "counts": { "N5": 4, "N4": 2, "N3": 6, "N2": 4, "N1": 1 }
+      },
+      "paragraphs": [
+        {
+          "index": 0,
+          "text": "日本政府は来年から、太陽光発電の導入を増やす新しい計画を始めます。地方の経済を活性化することが目的です。",
+          "translation_vi": "Chính phủ Nhật Bản sẽ bắt đầu kế hoạch mới tăng cường lắp đặt điện mặt trời từ năm sau. Mục tiêu là thúc đẩy kinh tế địa phương.",
+          "sentences": [
+            {
+              "index": 0,
+              "text": "日本政府は来年から、太陽光発電の導入を増やす新しい計画を始めます。",
+              "translation_vi": "Chính phủ Nhật Bản sẽ bắt đầu kế hoạch mới tăng cường lắp đặt điện mặt trời từ năm sau.",
+              "tokens": [
+                { "s": "日本", "l": "日本", "r": "にほん", "p": false, "lvl": "N5", "vid": "ja:日本" },
+                { "s": "政府", "l": "政府", "r": "せいふ", "p": false, "lvl": "N3", "vid": "ja:政府" },
+                { "s": "は", "l": "は", "r": "は", "p": false, "lvl": "N5", "vid": "ja:は" },
+                { "s": "来年", "l": "来年", "r": "らいねん", "p": false, "lvl": "N5", "vid": "ja:来年" },
+                { "s": "から", "l": "から", "r": "から", "p": false, "lvl": "N5", "vid": "ja:から" },
+                { "s": "、", "l": "、", "r": "", "p": true, "lvl": null, "vid": null },
+                { "s": "太陽光発電", "l": "太陽光発電", "r": "たいようこうはつでん", "p": false, "lvl": "N2", "vid": "ja:太陽光発電" },
+                { "s": "の", "l": "の", "r": "の", "p": false, "lvl": "N5", "vid": "ja:の" },
+                { "s": "導入", "l": "導入", "r": "どうにゅう", "p": false, "lvl": "N1", "vid": "ja:導入" },
+                { "s": "を", "l": "を", "r": "を", "p": false, "lvl": "N5", "vid": "ja:を" },
+                { "s": "増やす", "l": "増やす", "r": "ふやす", "p": false, "lvl": "N3", "vid": "ja:増やす" },
+                { "s": "新しい", "l": "新しい", "r": "あたらしい", "p": false, "lvl": "N5", "vid": "ja:新しい" },
+                { "s": "計画", "l": "計画", "r": "けいかく", "p": false, "lvl": "N4", "vid": "ja:計画" },
+                { "s": "を", "l": "を", "r": "を", "p": false, "lvl": "N5", "vid": "ja:を" },
+                { "s": "始めます", "l": "始める", "r": "はじめます", "p": false, "lvl": "N4", "vid": "ja:始める" },
+                { "s": "。", "l": "。", "r": "", "p": true, "lvl": null, "vid": null }
+              ]
+            },
+            {
+              "index": 1,
+              "text": "地方の経済を活性化することが目的です。",
+              "translation_vi": "Mục tiêu là kích hoạt và phát triển kinh tế địa phương.",
+              "tokens": [
+                { "s": "地方", "l": "地方", "r": "ちほう", "p": false, "lvl": "N3", "vid": "ja:地方" },
+                { "s": "の", "l": "の", "r": "の", "p": false, "lvl": "N5", "vid": "ja:の" },
+                { "s": "経済", "l": "経済", "r": "けいざい", "p": false, "lvl": "N3", "vid": "ja:経済" },
+                { "s": "を", "l": "を", "r": "を", "p": false, "lvl": "N5", "vid": "ja:を" },
+                { "s": "活性化", "l": "活性化", "r": "かっせいか", "p": false, "lvl": "N2", "vid": "ja:活性化" },
+                { "s": "する", "l": "する", "r": "する", "p": false, "lvl": "N5", "vid": "ja:する" },
+                { "s": "こと", "l": "こと", "r": "こと", "p": false, "lvl": "N5", "vid": "ja:こと" },
+                { "s": "が", "l": "が", "r": "が", "p": false, "lvl": "N5", "vid": "ja:が" },
+                { "s": "目的", "l": "目的", "r": "もくてき", "p": false, "lvl": "N3", "vid": "ja:目的" },
+                { "s": "です", "l": "です", "r": "です", "p": false, "lvl": "N5", "vid": "ja:です" },
+                { "s": "。", "l": "。", "r": "", "p": true, "lvl": null, "vid": null }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "text": "専門家はこの取り組みが環境問題に大きな効果を与えると期待しています。",
+          "translation_vi": "Các chuyên gia kỳ vọng nỗ lực này sẽ mang lại hiệu quả lớn cho các vấn đề môi trường.",
+          "sentences": [
+            {
+              "index": 0,
+              "text": "専門家はこの取り組みが環境問題に大きな効果を与えると期待しています。",
+              "translation_vi": "Các chuyên gia kỳ vọng nỗ lực này sẽ mang lại hiệu quả lớn cho các vấn đề môi trường.",
+              "tokens": [
+                { "s": "専門家", "l": "専門家", "r": "せんもんか", "p": false, "lvl": "N3", "vid": "ja:専門家" },
+                { "s": "は", "l": "は", "r": "は", "p": false, "lvl": "N5", "vid": "ja:は" },
+                { "s": "この", "l": "この", "r": "この", "p": false, "lvl": "N5", "vid": "ja:この" },
+                { "s": "取り組み", "l": "取り組み", "r": "とりくみ", "p": false, "lvl": "N2", "vid": "ja:取り組み" },
+                { "s": "が", "l": "が", "r": "が", "p": false, "lvl": "N5", "vid": "ja:が" },
+                { "s": "環境", "l": "環境", "r": "かんきょう", "p": false, "lvl": "N3", "vid": "ja:環境" },
+                { "s": "問題", "l": "問題", "r": "もんだい", "p": false, "lvl": "N5", "vid": "ja:問題" },
+                { "s": "に", "l": "に", "r": "に", "p": false, "lvl": "N5", "vid": "ja:に" },
+                { "s": "大きな", "l": "大きい", "r": "おおきな", "p": false, "lvl": "N5", "vid": "ja:大きい" },
+                { "s": "効果", "l": "効果", "r": "こうか", "p": false, "lvl": "N2", "vid": "ja:効果" },
+                { "s": "を", "l": "を", "r": "を", "p": false, "lvl": "N5", "vid": "ja:を" },
+                { "s": "与える", "l": "与える", "r": "あたえる", "p": false, "lvl": "N3", "vid": "ja:与える" },
+                { "s": "と", "l": "と", "r": "と", "p": false, "lvl": "N5", "vid": "ja:と" },
+                { "s": "期待", "l": "期待", "r": "きたい", "p": false, "lvl": "N3", "vid": "ja:期待" },
+                { "s": "しています", "l": "する", "r": "しています", "p": false, "lvl": "N5", "vid": "ja:する" },
+                { "s": "。", "l": "。", "r": "", "p": true, "lvl": null, "vid": null }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "seed_thepaper_ai_city_2026",
+      "source_id": "thepaper",
+      "source_name": "澎湃新闻",
+      "language": "zh",
+      "script": "zh-Hans",
+      "url": "https://www.thepaper.cn/newsDetail_seed_ai_city_2026",
+      "published_at": "2026-12-22T01:00:00Z",
+      "title": "人工智能技术助力城市交通发展",
+      "title_vi": "Công nghệ trí tuệ nhân tạo hỗ trợ phát triển giao thông đô thị",
+      "level_summary": {
+        "dominant": "HSK4",
+        "counts": { "HSK1": 3, "HSK2": 2, "HSK3": 4, "HSK4": 6, "HSK5": 3, "HSK6": 1 }
+      },
+      "paragraphs": [
+        {
+          "index": 0,
+          "text": "近年来，许多大城市开始使用人工智能技术来改善交通管理。市民的出行效率明显提高。",
+          "translation_vi": "Những năm gần đây, nhiều thành phố lớn bắt đầu sử dụng công nghệ trí tuệ nhân tạo để cải thiện quản lý giao thông. Hiệu quả đi lại của người dân được nâng cao rõ rệt.",
+          "sentences": [
+            {
+              "index": 0,
+              "text": "近年来，许多大城市开始使用人工智能技术来改善交通管理。",
+              "translation_vi": "Những năm gần đây, nhiều thành phố lớn bắt đầu sử dụng công nghệ trí tuệ nhân tạo để cải thiện quản lý giao thông.",
+              "tokens": [
+                { "s": "近年来", "l": "近年来", "r": "jìn nián lái", "p": false, "lvl": "HSK4", "vid": "zh:近年来" },
+                { "s": "，", "l": "，", "r": "", "p": true, "lvl": null, "vid": null },
+                { "s": "许多", "l": "许多", "r": "xǔ duō", "p": false, "lvl": "HSK3", "vid": "zh:许多" },
+                { "s": "大城市", "l": "大城市", "r": "dà chéng shì", "p": false, "lvl": "HSK2", "vid": "zh:大城市" },
+                { "s": "开始", "l": "开始", "r": "kāi shǐ", "p": false, "lvl": "HSK2", "vid": "zh:开始" },
+                { "s": "使用", "l": "使用", "r": "shǐ yòng", "p": false, "lvl": "HSK3", "vid": "zh:使用" },
+                { "s": "人工智能", "l": "人工智能", "r": "rén gōng zhì néng", "p": false, "lvl": "HSK5", "vid": "zh:人工智能" },
+                { "s": "技术", "l": "技术", "r": "jì shù", "p": false, "lvl": "HSK4", "vid": "zh:技术" },
+                { "s": "来", "l": "来", "r": "lái", "p": false, "lvl": "HSK1", "vid": "zh:来" },
+                { "s": "改善", "l": "改善", "r": "gǎi shàn", "p": false, "lvl": "HSK5", "vid": "zh:改善" },
+                { "s": "交通", "l": "交通", "r": "jiāo tōng", "p": false, "lvl": "HSK3", "vid": "zh:交通" },
+                { "s": "管理", "l": "管理", "r": "guǎn lǐ", "p": false, "lvl": "HSK4", "vid": "zh:管理" },
+                { "s": "。", "l": "。", "r": "", "p": true, "lvl": null, "vid": null }
+              ]
+            },
+            {
+              "index": 1,
+              "text": "市民的出行效率明显提高。",
+              "translation_vi": "Hiệu quả đi lại của người dân được nâng cao rõ rệt.",
+              "tokens": [
+                { "s": "市民", "l": "市民", "r": "shì mín", "p": false, "lvl": "HSK4", "vid": "zh:市民" },
+                { "s": "的", "l": "的", "r": "de", "p": false, "lvl": "HSK1", "vid": "zh:的" },
+                { "s": "出行", "l": "出行", "r": "chū xíng", "p": false, "lvl": "HSK4", "vid": "zh:出行" },
+                { "s": "效率", "l": "效率", "r": "xiào lǜ", "p": false, "lvl": "HSK5", "vid": "zh:效率" },
+                { "s": "明显", "l": "明显", "r": "míng xiǎn", "p": false, "lvl": "HSK4", "vid": "zh:明显" },
+                { "s": "提高", "l": "提高", "r": "tí gāo", "p": false, "lvl": "HSK3", "vid": "zh:提高" },
+                { "s": "。", "l": "。", "r": "", "p": true, "lvl": null, "vid": null }
+              ]
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "text": "通过大数据分析，系统可以预测拥堵路段并及时调整信号灯。",
+          "translation_vi": "Thông qua phân tích dữ liệu lớn, hệ thống có thể dự đoán các đoạn đường tắc nghẽn và điều chỉnh đèn tín hiệu kịp thời.",
+          "sentences": [
+            {
+              "index": 0,
+              "text": "通过大数据分析，系统可以预测拥堵路段并及时调整信号灯。",
+              "translation_vi": "Thông qua phân tích dữ liệu lớn, hệ thống có thể dự đoán các đoạn đường tắc nghẽn và điều chỉnh đèn tín hiệu kịp thời.",
+              "tokens": [
+                { "s": "通过", "l": "通过", "r": "tōng guò", "p": false, "lvl": "HSK3", "vid": "zh:通过" },
+                { "s": "大数据", "l": "大数据", "r": "dà shù jù", "p": false, "lvl": "HSK5", "vid": "zh:大数据" },
+                { "s": "分析", "l": "分析", "r": "fēn xī", "p": false, "lvl": "HSK4", "vid": "zh:分析" },
+                { "s": "，", "l": "，", "r": "", "p": true, "lvl": null, "vid": null },
+                { "s": "系统", "l": "系统", "r": "xì tǒng", "p": false, "lvl": "HSK5", "vid": "zh:系统" },
+                { "s": "可以", "l": "可以", "r": "kě yǐ", "p": false, "lvl": "HSK1", "vid": "zh:可以" },
+                { "s": "预测", "l": "预测", "r": "yù cè", "p": false, "lvl": "HSK6", "vid": "zh:预测" },
+                { "s": "拥堵", "l": "拥堵", "r": "yōng dǔ", "p": false, "lvl": "HSK7-9", "vid": "zh:拥堵" },
+                { "s": "路段", "l": "路段", "r": "lù duàn", "p": false, "lvl": "HSK5", "vid": "zh:路段" },
+                { "s": "并", "l": "并", "r": "bìng", "p": false, "lvl": "HSK3", "vid": "zh:并" },
+                { "s": "及时", "l": "及时", "r": "jí shí", "p": false, "lvl": "HSK4", "vid": "zh:及时" },
+                { "s": "调整", "l": "调整", "r": "tiáo zhěng", "p": false, "lvl": "HSK5", "vid": "zh:调整" },
+                { "s": "信号灯", "l": "信号灯", "r": "xìn hào dēng", "p": false, "lvl": "HSK5", "vid": "zh:信号灯" },
+                { "s": "。", "l": "。", "r": "", "p": true, "lvl": null, "vid": null }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "seed_udn_digital_reading_2026",
+      "source_id": "udn",
+      "source_name": "联合报",
+      "language": "zh",
+      "script": "zh-Hant",
+      "url": "https://udn.com/news/story/seed_digital_reading_2026",
+      "published_at": "2026-12-22T00:45:00Z",
+      "title": "校園推廣數位閱讀 培養學生獨立思考能力",
+      "title_vi": "Nhà trường thúc đẩy đọc sách kỹ thuật số, rèn luyện tư duy độc lập cho học sinh",
+      "level_summary": {
+        "dominant": "HSK4",
+        "counts": { "HSK2": 2, "HSK3": 4, "HSK4": 5, "HSK5": 4, "HSK6": 1 }
+      },
+      "paragraphs": [
+        {
+          "index": 0,
+          "text": "隨著科技進步，越來越多學校開始結合數位閱讀與傳統教材，希望提升學生的學習興趣與經濟視野。",
+          "translation_vi": "Cùng với sự tiến bộ của công nghệ, ngày càng nhiều trường học kết hợp việc đọc kỹ thuật số với giáo trình truyền thống nhằm nâng cao hứng thú học tập và tầm nhìn kinh tế của học sinh.",
+          "sentences": [
+            {
+              "index": 0,
+              "text": "隨著科技進步，越來越多學校開始結合數位閱讀與傳統教材，希望提升學生的學習興趣與經濟視野。",
+              "translation_vi": "Cùng với sự tiến bộ của công nghệ, ngày càng nhiều trường học kết hợp việc đọc kỹ thuật số với giáo trình truyền thống nhằm nâng cao hứng thú học tập và tầm nhìn kinh tế của học sinh.",
+              "tokens": [
+                { "s": "隨著", "l": "随着", "r": "suí zhe", "p": false, "lvl": "HSK4", "vid": "zh:随着" },
+                { "s": "科技", "l": "科技", "r": "kē jì", "p": false, "lvl": "HSK4", "vid": "zh:科技" },
+                { "s": "進步", "l": "进步", "r": "jìn bù", "p": false, "lvl": "HSK3", "vid": "zh:进步" },
+                { "s": "，", "l": "，", "r": "", "p": true, "lvl": null, "vid": null },
+                { "s": "越來越多", "l": "越来越多", "r": "yuè lái yuè duō", "p": false, "lvl": "HSK2", "vid": "zh:越来越多" },
+                { "s": "學校", "l": "学校", "r": "xué xiào", "p": false, "lvl": "HSK1", "vid": "zh:学校" },
+                { "s": "開始", "l": "开始", "r": "kāi shǐ", "p": false, "lvl": "HSK2", "vid": "zh:开始" },
+                { "s": "結合", "l": "结合", "r": "jié hé", "p": false, "lvl": "HSK5", "vid": "zh:结合" },
+                { "s": "數位", "l": "数位", "r": "shù wèi", "p": false, "lvl": "HSK5", "vid": "zh:数位" },
+                { "s": "閱讀", "l": "阅读", "r": "yuè dú", "p": false, "lvl": "HSK3", "vid": "zh:阅读" },
+                { "s": "與", "l": "与", "r": "yǔ", "p": false, "lvl": "HSK3", "vid": "zh:与" },
+                { "s": "傳統", "l": "传统", "r": "chuán tǒng", "p": false, "lvl": "HSK4", "vid": "zh:传统" },
+                { "s": "教材", "l": "教材", "r": "jiào cái", "p": false, "lvl": "HSK5", "vid": "zh:教材" },
+                { "s": "，", "l": "，", "r": "", "p": true, "lvl": null, "vid": null },
+                { "s": "希望", "l": "希望", "r": "xī wàng", "p": false, "lvl": "HSK2", "vid": "zh:希望" },
+                { "s": "提升", "l": "提升", "r": "tí shēng", "p": false, "lvl": "HSK5", "vid": "zh:提升" },
+                { "s": "學生", "l": "学生", "r": "xué shēng", "p": false, "lvl": "HSK1", "vid": "zh:学生" },
+                { "s": "的", "l": "的", "r": "de", "p": false, "lvl": "HSK1", "vid": "zh:的" },
+                { "s": "學習", "l": "学习", "r": "xué xí", "p": false, "lvl": "HSK1", "vid": "zh:学习" },
+                { "s": "興趣", "l": "兴趣", "r": "xìng qù", "p": false, "lvl": "HSK3", "vid": "zh:兴趣" },
+                { "s": "與", "l": "与", "r": "yǔ", "p": false, "lvl": "HSK3", "vid": "zh:与" },
+                { "s": "經濟", "l": "经济", "r": "jīng jì", "p": false, "lvl": "HSK3", "vid": "zh:经济" },
+                { "s": "視野", "l": "视野", "r": "shì yě", "p": false, "lvl": "HSK6", "vid": "zh:视野" },
+                { "s": "。", "l": "。", "r": "", "p": true, "lvl": null, "vid": null }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "vocab": {
+    "ja:日本": { "lemma": "日本", "language": "ja", "reading": "にほん", "simplified": null, "traditional": null, "han_viet": "NHẬT BẢN", "level": "N5", "pos": "noun", "meanings_vi": ["Nhật Bản"], "meanings_en": ["Japan"] },
+    "ja:政府": { "lemma": "政府", "language": "ja", "reading": "せいふ", "simplified": null, "traditional": null, "han_viet": "CHÍNH PHỦ", "level": "N3", "pos": "noun", "meanings_vi": ["chính phủ"], "meanings_en": ["government"] },
+    "ja:は": { "lemma": "は", "language": "ja", "reading": "は", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "particle", "meanings_vi": ["trợ từ chủ đề"], "meanings_en": ["topic marker"] },
+    "ja:来年": { "lemma": "来年", "language": "ja", "reading": "らいねん", "simplified": null, "traditional": null, "han_viet": "LAI NIÊN", "level": "N5", "pos": "noun", "meanings_vi": ["năm sau"], "meanings_en": ["next year"] },
+    "ja:から": { "lemma": "から", "language": "ja", "reading": "から", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "particle", "meanings_vi": ["từ"], "meanings_en": ["from", "because"] },
+    "ja:太陽光発電": { "lemma": "太陽光発電", "language": "ja", "reading": "たいようこうはつでん", "simplified": null, "traditional": null, "han_viet": "THÁI DƯƠNG QUANG PHÁT ĐIỆN", "level": "N2", "pos": "noun", "meanings_vi": ["điện mặt trời"], "meanings_en": ["solar power generation"] },
+    "ja:の": { "lemma": "の", "language": "ja", "reading": "の", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "particle", "meanings_vi": ["của"], "meanings_en": ["possessive particle"] },
+    "ja:導入": { "lemma": "導入", "language": "ja", "reading": "どうにゅう", "simplified": null, "traditional": null, "han_viet": "ĐẠO NHẬP", "level": "N1", "pos": "noun", "meanings_vi": ["đưa vào áp dụng", "giới thiệu", "triển khai"], "meanings_en": ["introduction", "adoption", "implementation"] },
+    "ja:を": { "lemma": "を", "language": "ja", "reading": "を", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "particle", "meanings_vi": ["trợ từ tân ngữ"], "meanings_en": ["object marker"] },
+    "ja:増やす": { "lemma": "増やす", "language": "ja", "reading": "ふやす", "simplified": null, "traditional": null, "han_viet": "TĂNG", "level": "N3", "pos": "verb", "meanings_vi": ["làm tăng", "tăng thêm"], "meanings_en": ["to increase", "to add to"] },
+    "ja:新しい": { "lemma": "新しい", "language": "ja", "reading": "あたらしい", "simplified": null, "traditional": null, "han_viet": "TÂN", "level": "N5", "pos": "adjective", "meanings_vi": ["mới"], "meanings_en": ["new", "novel"] },
+    "ja:計画": { "lemma": "計画", "language": "ja", "reading": "けいかく", "simplified": null, "traditional": null, "han_viet": "KẾ HOẠCH", "level": "N4", "pos": "noun", "meanings_vi": ["kế hoạch", "dự án"], "meanings_en": ["plan", "project"] },
+    "ja:始める": { "lemma": "始める", "language": "ja", "reading": "はじめる", "simplified": null, "traditional": null, "han_viet": "THỦY", "level": "N4", "pos": "verb", "meanings_vi": ["bắt đầu"], "meanings_en": ["to start", "to begin"] },
+    "ja:地方": { "lemma": "地方", "language": "ja", "reading": "ちほう", "simplified": null, "traditional": null, "han_viet": "ĐỊA PHƯƠNG", "level": "N3", "pos": "noun", "meanings_vi": ["địa phương", "vùng miền"], "meanings_en": ["region", "locality"] },
+    "ja:経済": { "lemma": "経済", "language": "ja", "reading": "けいざい", "simplified": null, "traditional": null, "han_viet": "KINH TẾ", "level": "N3", "pos": "noun", "meanings_vi": ["kinh tế"], "meanings_en": ["economy", "economics"] },
+    "ja:活性化": { "lemma": "活性化", "language": "ja", "reading": "かっせいか", "simplified": null, "traditional": null, "han_viet": "HOẠT TÍNH HÓA", "level": "N2", "pos": "noun", "meanings_vi": ["kích hoạt", "thúc đẩy sôi động"], "meanings_en": ["revitalization", "activation"] },
+    "ja:する": { "lemma": "する", "language": "ja", "reading": "する", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "verb", "meanings_vi": ["làm"], "meanings_en": ["to do"] },
+    "ja:こと": { "lemma": "こと", "language": "ja", "reading": "こと", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "noun", "meanings_vi": ["việc", "điều"], "meanings_en": ["thing", "matter"] },
+    "ja:が": { "lemma": "が", "language": "ja", "reading": "が", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "particle", "meanings_vi": ["trợ từ chủ ngữ"], "meanings_en": ["subject marker"] },
+    "ja:目的": { "lemma": "目的", "language": "ja", "reading": "もくてき", "simplified": null, "traditional": null, "han_viet": "MỤC ĐÍCH", "level": "N3", "pos": "noun", "meanings_vi": ["mục đích", "mục tiêu"], "meanings_en": ["purpose", "goal"] },
+    "ja:です": { "lemma": "です", "language": "ja", "reading": "です", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "copula", "meanings_vi": ["là"], "meanings_en": ["to be"] },
+    "ja:専門家": { "lemma": "専門家", "language": "ja", "reading": "せんもんか", "simplified": null, "traditional": null, "han_viet": "CHUYÊN MÔN GIA", "level": "N3", "pos": "noun", "meanings_vi": ["chuyên gia"], "meanings_en": ["specialist", "expert"] },
+    "ja:この": { "lemma": "この", "language": "ja", "reading": "この", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "determiner", "meanings_vi": ["này"], "meanings_en": ["this"] },
+    "ja:取り組み": { "lemma": "取り組み", "language": "ja", "reading": "とりくみ", "simplified": null, "traditional": null, "han_viet": "THỦ TỔ", "level": "N2", "pos": "noun", "meanings_vi": ["nỗ lực", "biện pháp triển khai"], "meanings_en": ["initiative", "effort"] },
+    "ja:環境": { "lemma": "環境", "language": "ja", "reading": "かんきょう", "simplified": null, "traditional": null, "han_viet": "HOÀN CẢNH", "level": "N3", "pos": "noun", "meanings_vi": ["môi trường"], "meanings_en": ["environment"] },
+    "ja:問題": { "lemma": "問題", "language": "ja", "reading": "もんだい", "simplified": null, "traditional": null, "han_viet": "VẤN ĐỀ", "level": "N5", "pos": "noun", "meanings_vi": ["vấn đề", "câu hỏi"], "meanings_en": ["problem", "question"] },
+    "ja:に": { "lemma": "に", "language": "ja", "reading": "に", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "particle", "meanings_vi": ["vào", "đến", "đối với"], "meanings_en": ["to", "at", "in"] },
+    "ja:大きい": { "lemma": "大きい", "language": "ja", "reading": "おおきい", "simplified": null, "traditional": null, "han_viet": "ĐẠI", "level": "N5", "pos": "adjective", "meanings_vi": ["lớn", "to"], "meanings_en": ["big", "large"] },
+    "ja:効果": { "lemma": "効果", "language": "ja", "reading": "こうか", "simplified": null, "traditional": null, "han_viet": "HIỆU QUẢ", "level": "N2", "pos": "noun", "meanings_vi": ["hiệu quả", "tác dụng"], "meanings_en": ["effect", "effectiveness"] },
+    "ja:与える": { "lemma": "与える", "language": "ja", "reading": "あたえる", "simplified": null, "traditional": null, "han_viet": "DỮ", "level": "N3", "pos": "verb", "meanings_vi": ["đem lại", "trao cho"], "meanings_en": ["to give", "to provide"] },
+    "ja:と": { "lemma": "と", "language": "ja", "reading": "と", "simplified": null, "traditional": null, "han_viet": "", "level": "N5", "pos": "particle", "meanings_vi": ["và", "rằng"], "meanings_en": ["and", "that (quote)"] },
+    "ja:期待": { "lemma": "期待", "language": "ja", "reading": "きたい", "simplified": null, "traditional": null, "han_viet": "KỲ ĐÃI", "level": "N3", "pos": "noun", "meanings_vi": ["kỳ vọng", "mong đợi"], "meanings_en": ["expectation", "hope"] },
+
+    "zh:近年来": { "lemma": "近年来", "language": "zh", "reading": "jìn nián lái", "simplified": "近年来", "traditional": "近年來", "han_viet": "CẬN NIÊN LAI", "level": "HSK4", "pos": "noun", "meanings_vi": ["những năm gần đây"], "meanings_en": ["in recent years"] },
+    "zh:许多": { "lemma": "许多", "language": "zh", "reading": "xǔ duō", "simplified": "许多", "traditional": "許多", "han_viet": "HỨA ĐA", "level": "HSK3", "pos": "adjective", "meanings_vi": ["rất nhiều"], "meanings_en": ["many", "a lot of"] },
+    "zh:大城市": { "lemma": "大城市", "language": "zh", "reading": "dà chéng shì", "simplified": "大城市", "traditional": "大城市", "han_viet": "ĐẠI THÀNH THỊ", "level": "HSK2", "pos": "noun", "meanings_vi": ["thành phố lớn"], "meanings_en": ["big city", "metropolis"] },
+    "zh:开始": { "lemma": "开始", "language": "zh", "reading": "kāi shǐ", "simplified": "开始", "traditional": "開始", "han_viet": "KHAI THỦY", "level": "HSK2", "pos": "verb", "meanings_vi": ["bắt đầu"], "meanings_en": ["to begin", "to start"] },
+    "zh:使用": { "lemma": "使用", "language": "zh", "reading": "shǐ yòng", "simplified": "使用", "traditional": "使用", "han_viet": "SỬ DỤNG", "level": "HSK3", "pos": "verb", "meanings_vi": ["sử dụng", "dùng"], "meanings_en": ["to use", "to apply"] },
+    "zh:人工智能": { "lemma": "人工智能", "language": "zh", "reading": "rén gōng zhì néng", "simplified": "人工智能", "traditional": "人工智能", "han_viet": "NHÂN CÔNG TRÍ NĂNG", "level": "HSK5", "pos": "noun", "meanings_vi": ["trí tuệ nhân tạo (AI)"], "meanings_en": ["artificial intelligence"] },
+    "zh:技术": { "lemma": "技术", "language": "zh", "reading": "jì shù", "simplified": "技术", "traditional": "技術", "han_viet": "KỸ THUẬT", "level": "HSK4", "pos": "noun", "meanings_vi": ["kỹ thuật", "công nghệ"], "meanings_en": ["technology", "technique"] },
+    "zh:来": { "lemma": "来", "language": "zh", "reading": "lái", "simplified": "来", "traditional": "來", "han_viet": "LAI", "level": "HSK1", "pos": "verb", "meanings_vi": ["đến", "để"], "meanings_en": ["to come", "in order to"] },
+    "zh:改善": { "lemma": "改善", "language": "zh", "reading": "gǎi shàn", "simplified": "改善", "traditional": "改善", "han_viet": "CẢI THIỆN", "level": "HSK5", "pos": "verb", "meanings_vi": ["cải thiện"], "meanings_en": ["to improve", "to ameliorate"] },
+    "zh:交通": { "lemma": "交通", "language": "zh", "reading": "jiāo tōng", "simplified": "交通", "traditional": "交通", "han_viet": "GIAO THÔNG", "level": "HSK3", "pos": "noun", "meanings_vi": ["giao thông"], "meanings_en": ["traffic", "transportation"] },
+    "zh:管理": { "lemma": "管理", "language": "zh", "reading": "guǎn lǐ", "simplified": "管理", "traditional": "管理", "han_viet": "QUẢN LÝ", "level": "HSK4", "pos": "noun", "meanings_vi": ["quản lý"], "meanings_en": ["management", "to manage"] },
+    "zh:市民": { "lemma": "市民", "language": "zh", "reading": "shì mín", "simplified": "市民", "traditional": "市民", "han_viet": "THỊ DÂN", "level": "HSK4", "pos": "noun", "meanings_vi": ["người dân thành phố", "công dân"], "meanings_en": ["resident", "citizen"] },
+    "zh:的": { "lemma": "的", "language": "zh", "reading": "de", "simplified": "的", "traditional": "的", "han_viet": "ĐÍCH", "level": "HSK1", "pos": "particle", "meanings_vi": ["của"], "meanings_en": ["of", "possessive particle"] },
+    "zh:出行": { "lemma": "出行", "language": "zh", "reading": "chū xíng", "simplified": "出行", "traditional": "出行", "han_viet": "XUẤT HÀNH", "level": "HSK4", "pos": "noun", "meanings_vi": ["đi lại", "xuất hành"], "meanings_en": ["travel", "getting around"] },
+    "zh:效率": { "lemma": "效率", "language": "zh", "reading": "xiào lǜ", "simplified": "效率", "traditional": "效率", "han_viet": "HIỆU SUẤT", "level": "HSK5", "pos": "noun", "meanings_vi": ["hiệu suất", "hiệu quả"], "meanings_en": ["efficiency"] },
+    "zh:明显": { "lemma": "明显", "language": "zh", "reading": "míng xiǎn", "simplified": "明显", "traditional": "明顯", "han_viet": "MINH HIỂN", "level": "HSK4", "pos": "adjective", "meanings_vi": ["rõ ràng", "rõ rệt"], "meanings_en": ["obvious", "clear"] },
+    "zh:提高": { "lemma": "提高", "language": "zh", "reading": "tí gāo", "simplified": "提高", "traditional": "提高", "han_viet": "ĐỀ CAO", "level": "HSK3", "pos": "verb", "meanings_vi": ["nâng cao", "cải thiện"], "meanings_en": ["to raise", "to improve"] },
+    "zh:通过": { "lemma": "通过", "language": "zh", "reading": "tōng guò", "simplified": "通过", "traditional": "通過", "han_viet": "THÔNG QUA", "level": "HSK3", "pos": "preposition", "meanings_vi": ["thông qua", "bằng cách"], "meanings_en": ["through", "by means of"] },
+    "zh:大数据": { "lemma": "大数据", "language": "zh", "reading": "dà shù jù", "simplified": "大数据", "traditional": "大數據", "han_viet": "ĐẠI SỐ CỨ", "level": "HSK5", "pos": "noun", "meanings_vi": ["dữ liệu lớn"], "meanings_en": ["big data"] },
+    "zh:分析": { "lemma": "分析", "language": "zh", "reading": "fēn xī", "simplified": "分析", "traditional": "分析", "han_viet": "PHÂN TÍCH", "level": "HSK4", "pos": "verb", "meanings_vi": ["phân tích"], "meanings_en": ["to analyze", "analysis"] },
+    "zh:系统": { "lemma": "系统", "language": "zh", "reading": "xì tǒng", "simplified": "系统", "traditional": "系統", "han_viet": "HỆ THỐNG", "level": "HSK5", "pos": "noun", "meanings_vi": ["hệ thống"], "meanings_en": ["system"] },
+    "zh:可以": { "lemma": "可以", "language": "zh", "reading": "kě yǐ", "simplified": "可以", "traditional": "可以", "han_viet": "KHẢ DĨ", "level": "HSK1", "pos": "verb", "meanings_vi": ["có thể"], "meanings_en": ["can", "may"] },
+    "zh:预测": { "lemma": "预测", "language": "zh", "reading": "yù cè", "simplified": "预测", "traditional": "預測", "han_viet": "DỰ TRẮC", "level": "HSK6", "pos": "verb", "meanings_vi": ["dự đoán", "dự báo"], "meanings_en": ["to predict", "forecast"] },
+    "zh:拥堵": { "lemma": "拥堵", "language": "zh", "reading": "yōng dǔ", "simplified": "拥堵", "traditional": "擁堵", "han_viet": "ỦNG ĐỔ", "level": "HSK7-9", "pos": "noun", "meanings_vi": ["ùn tắc", "tắc nghẽn"], "meanings_en": ["congestion", "traffic jam"] },
+    "zh:路段": { "lemma": "路段", "language": "zh", "reading": "lù duàn", "simplified": "路段", "traditional": "路段", "han_viet": "LỘ ĐOẠN", "level": "HSK5", "pos": "noun", "meanings_vi": ["đoạn đường"], "meanings_en": ["road section"] },
+    "zh:并": { "lemma": "并", "language": "zh", "reading": "bìng", "simplified": "并", "traditional": "並", "han_viet": "TỊNH", "level": "HSK3", "pos": "conjunction", "meanings_vi": ["và", "đồng thời"], "meanings_en": ["and", "furthermore"] },
+    "zh:及时": { "lemma": "及时", "language": "zh", "reading": "jí shí", "simplified": "及时", "traditional": "及時", "han_viet": "CẬP THỜI", "level": "HSK4", "pos": "adverb", "meanings_vi": ["kịp thời"], "meanings_en": ["in time", "timely"] },
+    "zh:调整": { "lemma": "调整", "language": "zh", "reading": "tiáo zhěng", "simplified": "调整", "traditional": "調整", "han_viet": "ĐIỀU CHỈNH", "level": "HSK5", "pos": "verb", "meanings_vi": ["điều chỉnh"], "meanings_en": ["to adjust", "adjustment"] },
+    "zh:信号灯": { "lemma": "信号灯", "language": "zh", "reading": "xìn hào dēng", "simplified": "信号灯", "traditional": "信號燈", "han_viet": "TÍN HIỆU ĐĂNG", "level": "HSK5", "pos": "noun", "meanings_vi": ["đèn tín hiệu giao thông"], "meanings_en": ["traffic light", "signal light"] },
+    "zh:随着": { "lemma": "随着", "language": "zh", "reading": "suí zhe", "simplified": "随着", "traditional": "隨著", "han_viet": "TÙY TRƯỚC", "level": "HSK4", "pos": "preposition", "meanings_vi": ["cùng với", "theo"], "meanings_en": ["along with", "as"] },
+    "zh:科技": { "lemma": "科技", "language": "zh", "reading": "kē jì", "simplified": "科技", "traditional": "科技", "han_viet": "KHOA KỸ", "level": "HSK4", "pos": "noun", "meanings_vi": ["khoa học công nghệ"], "meanings_en": ["science and technology"] },
+    "zh:进步": { "lemma": "进步", "language": "zh", "reading": "jìn bù", "simplified": "进步", "traditional": "進步", "han_viet": "TIẾN BỘ", "level": "HSK3", "pos": "noun", "meanings_vi": ["tiến bộ"], "meanings_en": ["progress", "improvement"] },
+    "zh:越来越多": { "lemma": "越来越多", "language": "zh", "reading": "yuè lái yuè duō", "simplified": "越来越多", "traditional": "越來越多", "han_viet": "VIỆT LAI VIỆT ĐA", "level": "HSK2", "pos": "phrase", "meanings_vi": ["ngày càng nhiều"], "meanings_en": ["more and more"] },
+    "zh:学校": { "lemma": "学校", "language": "zh", "reading": "xué xiào", "simplified": "学校", "traditional": "學校", "han_viet": "HỌC HIỆU", "level": "HSK1", "pos": "noun", "meanings_vi": ["trường học"], "meanings_en": ["school"] },
+    "zh:结合": { "lemma": "结合", "language": "zh", "reading": "jié hé", "simplified": "结合", "traditional": "結合", "han_viet": "KẾT HỢP", "level": "HSK5", "pos": "verb", "meanings_vi": ["kết hợp"], "meanings_en": ["to combine", "to integrate"] },
+    "zh:数位": { "lemma": "数位", "language": "zh", "reading": "shù wèi", "simplified": "数位", "traditional": "數位", "han_viet": "SỐ VỊ", "level": "HSK5", "pos": "adjective", "meanings_vi": ["kỹ thuật số"], "meanings_en": ["digital"] },
+    "zh:阅读": { "lemma": "阅读", "language": "zh", "reading": "yuè dú", "simplified": "阅读", "traditional": "閱讀", "han_viet": "DUYỆT ĐỘC", "level": "HSK3", "pos": "verb", "meanings_vi": ["đọc", "đọc hiểu"], "meanings_en": ["to read", "reading"] },
+    "zh:与": { "lemma": "与", "language": "zh", "reading": "yǔ", "simplified": "与", "traditional": "與", "han_viet": "DỮ", "level": "HSK3", "pos": "conjunction", "meanings_vi": ["và", "với"], "meanings_en": ["and", "with"] },
+    "zh:传统": { "lemma": "传统", "language": "zh", "reading": "chuán tǒng", "simplified": "传统", "traditional": "傳統", "han_viet": "TRUYỀN THỐNG", "level": "HSK4", "pos": "adjective", "meanings_vi": ["truyền thống"], "meanings_en": ["traditional", "tradition"] },
+    "zh:教材": { "lemma": "教材", "language": "zh", "reading": "jiào cái", "simplified": "教材", "traditional": "教材", "han_viet": "GIÁO TÀI", "level": "HSK5", "pos": "noun", "meanings_vi": ["giáo trình", "tài liệu giảng dạy"], "meanings_en": ["teaching material", "textbook"] },
+    "zh:希望": { "lemma": "希望", "language": "zh", "reading": "xī wàng", "simplified": "希望", "traditional": "希望", "han_viet": "HY VỌNG", "level": "HSK2", "pos": "verb", "meanings_vi": ["hy vọng"], "meanings_en": ["to hope", "hope"] },
+    "zh:提升": { "lemma": "提升", "language": "zh", "reading": "tí shēng", "simplified": "提升", "traditional": "提升", "han_viet": "ĐỀ THĂNG", "level": "HSK5", "pos": "verb", "meanings_vi": ["nâng cao", "thúc đẩy"], "meanings_en": ["to elevate", "to enhance"] },
+    "zh:学生": { "lemma": "学生", "language": "zh", "reading": "xué shēng", "simplified": "学生", "traditional": "學生", "han_viet": "HỌC SINH", "level": "HSK1", "pos": "noun", "meanings_vi": ["học sinh", "sinh viên"], "meanings_en": ["student"] },
+    "zh:学习": { "lemma": "学习", "language": "zh", "reading": "xué xí", "simplified": "学习", "traditional": "學習", "han_viet": "HỌC TẬP", "level": "HSK1", "pos": "verb", "meanings_vi": ["học tập"], "meanings_en": ["to study", "to learn"] },
+    "zh:兴趣": { "lemma": "兴趣", "language": "zh", "reading": "xìng qù", "simplified": "兴趣", "traditional": "興趣", "han_viet": "HỨNG THÚ", "level": "HSK3", "pos": "noun", "meanings_vi": ["hứng thú", "sở thích"], "meanings_en": ["interest"] },
+    "zh:经济": { "lemma": "经济", "language": "zh", "reading": "jīng jì", "simplified": "经济", "traditional": "經濟", "han_viet": "KINH TẾ", "level": "HSK3", "pos": "noun", "meanings_vi": ["kinh tế"], "meanings_en": ["economy", "economic"] },
+    "zh:视野": { "lemma": "视野", "language": "zh", "reading": "shì yě", "simplified": "视野", "traditional": "視野", "han_viet": "THỊ DÃ", "level": "HSK6", "pos": "noun", "meanings_vi": ["tầm nhìn", "phạm vi quan sát"], "meanings_en": ["vision", "horizon"] }
+  }
+}

@@ -1,0 +1,350 @@
+{
+  "sources": [
+    {
+      "id": "thepaper",
+      "name": "澎湃新闻",
+      "language": "zh",
+      "script": "zh-Hans",
+      "homepage": "https://www.thepaper.cn/",
+      "rss_urls": [
+        "https://rsshub.app/thepaper/featured",
+        "https://www.thepaper.cn/rss_news.xml"
+      ],
+      "listing_urls": [
+        "https://www.thepaper.cn/channel_25950",
+        "https://www.thepaper.cn/"
+      ],
+      "article_url_patterns": [
+        "thepaper\\.cn/newsDetail_forward_\\d+"
+      ],
+      "content_selectors": [
+        "div[class*='index_cententWrap']",
+        "div[class*='news_txt']",
+        "div.newsdetail_content",
+        "article"
+      ],
+      "title_selectors": [
+        "h1[class*='index_title']",
+        "h1.news_title",
+        "h1"
+      ],
+      "remove_selectors": [
+        "div[class*='recommend']",
+        "div[class*='related']",
+        "div[class*='comment']",
+        "div[class*='header']",
+        "div[class*='footer']",
+        "div[class*='bottom']",
+        "div[class*='record']",
+        "div[class*='license']",
+        "div[class*='icp']",
+        "div[class*='statement']",
+        "div[class*='share']",
+        "div[class*='download']",
+        "div[class*='author']",
+        "div[class*='copyright']",
+        "figcaption",
+        "figure",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [
+        "付费阅读",
+        "开通会员",
+        "会员专享",
+        "订阅后查看全文",
+        "请登录后查看全部"
+      ],
+      "min_chars": 150,
+      "min_paragraphs": 2
+    },
+    {
+      "id": "infzm",
+      "name": "南方周末",
+      "language": "zh",
+      "script": "zh-Hans",
+      "homepage": "https://www.infzm.com/",
+      "rss_urls": [
+        "https://rsshub.app/infzm/news",
+        "https://www.infzm.com/rss/home/rss2.0.xml"
+      ],
+      "listing_urls": [
+        "https://www.infzm.com/",
+        "https://www.infzm.com/contents/11"
+      ],
+      "article_url_patterns": [
+        "infzm\\.com/contents/\\d+"
+      ],
+      "content_selectors": [
+        "section.nfzm-content__fulltext",
+        "div.nfzm-content__fulltext",
+        "div.article-content",
+        "article"
+      ],
+      "title_selectors": [
+        "h1.nfzm-content__title",
+        "h1"
+      ],
+      "remove_selectors": [
+        "div.nfzm-content__paywall",
+        "div.nfzm-article-jumbotron--unauth",
+        "div.nfzm-content__bottom",
+        "div.nfzm-content__author",
+        "div[class*='recommend']",
+        "div[class*='related']",
+        "div[class*='comment']",
+        "div[class*='qrcode']",
+        "figcaption",
+        "figure",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [
+        "成为南方周末会员",
+        "会员专享",
+        "购买单篇",
+        "订阅后阅读全文",
+        "付费内容",
+        "登录后阅读全文",
+        "开通VIP",
+        "试读结束"
+      ],
+      "min_chars": 180,
+      "min_paragraphs": 2
+    },
+    {
+      "id": "zaobao",
+      "name": "联合早报",
+      "language": "zh",
+      "script": "zh-Hans",
+      "homepage": "https://www.zaobao.com.sg/",
+      "rss_urls": [
+        "https://www.zaobao.com.sg/rss/news/realtime/singapore",
+        "https://www.zaobao.com.sg/rss/news/world",
+        "https://www.zaobao.com.sg/rss/news/china"
+      ],
+      "listing_urls": [
+        "https://www.zaobao.com.sg/news/singapore",
+        "https://www.zaobao.com.sg/news/china",
+        "https://www.zaobao.com.sg/news/world"
+      ],
+      "article_url_patterns": [
+        "zaobao\\.com\\.sg/(?:realtime|news)/[a-z-]+/story\\d{8}-\\d+"
+      ],
+      "content_selectors": [
+        "div.article-content-rawhtml",
+        "div.article-body",
+        "article"
+      ],
+      "title_selectors": [
+        "h1.article-title",
+        "h1"
+      ],
+      "remove_selectors": [
+        "div.article-related",
+        "div.related-articles",
+        "div[class*='ad-']",
+        "div[class*='paywall']",
+        "div[class*='subscribe']",
+        "div[class*='share']",
+        "div[class*='caption']",
+        "div[class*='tags']",
+        "figcaption",
+        "figure",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [
+        "订阅早报",
+        "成为订户",
+        "订户专享",
+        "早报订户",
+        "此内容为订户专享",
+        "登录以继续阅读",
+        "立即订阅"
+      ],
+      "min_chars": 150,
+      "min_paragraphs": 2
+    },
+    {
+      "id": "udn",
+      "name": "联合报",
+      "language": "zh",
+      "script": "zh-Hant",
+      "homepage": "https://udn.com/news/index",
+      "rss_urls": [
+        "https://udn.com/rssfeed/news/2/6638?ch=news",
+        "https://udn.com/rssfeed/news/2/7225?ch=news",
+        "https://udn.com/rssfeed/news/2/6645?ch=news"
+      ],
+      "listing_urls": [
+        "https://udn.com/news/breaknews/1",
+        "https://udn.com/news/cate/2/7225"
+      ],
+      "article_url_patterns": [
+        "udn\\.com/news/story/\\d+/\\d+"
+      ],
+      "content_selectors": [
+        "section.article-content__editor",
+        "div#story_body_content",
+        "article.article-content",
+        "article"
+      ],
+      "title_selectors": [
+        "h1.article-content__title",
+        "h1#story_art_title",
+        "h1"
+      ],
+      "remove_selectors": [
+        "div.inline-ads",
+        "div[class*='ads']",
+        "div[class*='related']",
+        "div[class*='recommend']",
+        "div[class*='share']",
+        "div[class*='social']",
+        "section.article-content__plugins",
+        "div.article-content__social",
+        "figcaption",
+        "figure",
+        "blockquote.twitter-tweet",
+        "iframe",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [
+        "訂閱會員閱讀全文",
+        "聯合報數位版會員限定",
+        "成為會員即可閱讀全文",
+        "付費會員限定",
+        "會員限定內容"
+      ],
+      "min_chars": 150,
+      "min_paragraphs": 2
+    },
+    {
+      "id": "asahi",
+      "name": "朝日新聞",
+      "language": "ja",
+      "script": "ja",
+      "homepage": "https://www.asahi.com/",
+      "rss_urls": [
+        "https://www.asahi.com/rss/asahi/newsheadlines.rdf",
+        "https://www.asahi.com/rss/asahi/national.rdf",
+        "https://www.asahi.com/rss/asahi/international.rdf"
+      ],
+      "listing_urls": [
+        "https://www.asahi.com/news/",
+        "https://www.asahi.com/"
+      ],
+      "article_url_patterns": [
+        "asahi\\.com/articles/[A-Z0-9]+\\.html"
+      ],
+      "content_selectors": [
+        "div.nfyQp",
+        "div.ArticleText",
+        "main article",
+        "article"
+      ],
+      "title_selectors": [
+        "h1.y9t0d",
+        "div.Title h1",
+        "h1"
+      ],
+      "remove_selectors": [
+        "div.AdMod",
+        "div.RelatedLink",
+        "div[class*='Paywall']",
+        "div[class*='paywall']",
+        "div[class*='Register']",
+        "div[class*='caption']",
+        "div[class*='Caption']",
+        "div[class*='sns']",
+        "figcaption",
+        "figure",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [
+        "有料会員記事",
+        "この記事は有料会員記事です",
+        "有料会員になると続きをお読みいただけます",
+        "残り",
+        "無料登録して続きを読む",
+        "朝日新聞デジタルの有料会員",
+        "ここから先は有料会員"
+      ],
+      "min_chars": 180,
+      "min_paragraphs": 2
+    },
+    {
+      "id": "mainichi",
+      "name": "毎日新聞",
+      "language": "ja",
+      "script": "ja",
+      "homepage": "https://mainichi.jp/",
+      "rss_urls": [
+        "https://mainichi.jp/rss/etc/mainichi-flash.rss",
+        "https://mainichi.jp/rss/etc/mainichi-sokuhou.rss"
+      ],
+      "listing_urls": [
+        "https://mainichi.jp/flash/",
+        "https://mainichi.jp/national/"
+      ],
+      "article_url_patterns": [
+        "mainichi\\.jp/articles/\\d{8}/[a-z0-9]+/\\d+/\\d+/\\d+"
+      ],
+      "content_selectors": [
+        "section#articledetail-body",
+        "div.articledetail-body",
+        "main article",
+        "article"
+      ],
+      "title_selectors": [
+        "h1.title-page",
+        "h1.article-title",
+        "h1"
+      ],
+      "remove_selectors": [
+        "div.articledetail-sub",
+        "div.articledetail-connect",
+        "div[class*='paywall']",
+        "div[class*='member']",
+        "div[class*='ad-']",
+        "div[class*='recommend']",
+        "div[class*='related']",
+        "figcaption",
+        "figure",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [
+        "有料記事",
+        "この記事は有料記事です",
+        "有料会員になると",
+        "会員登録して続きを読む",
+        "デジタル毎日会員限定",
+        "ここから先は有料"
+      ],
+      "min_chars": 180,
+      "min_paragraphs": 2
+    }
+  ]
+}

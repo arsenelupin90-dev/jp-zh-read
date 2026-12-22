@@ -1,0 +1,522 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import type { Article, ScriptType } from '../../src/core';
+import { useApp } from '../../src/ui/context/AppContext';
+import { Badge } from '../../src/ui/components/Badge';
+import { EmptyState } from '../../src/ui/components/EmptyState';
+import {
+  formatPublishedDate,
+  getLevelBadgeColors,
+  getScriptLabel,
+  NEWSPAPER_SOURCES,
+  radius,
+  spacing,
+  typography,
+} from '../../src/ui/theme';
+
+type ScriptFilter = 'all' | ScriptType;
+
+const SCRIPT_FILTERS: Array<{ key: ScriptFilter; label: string }> = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'ja', label: 'Tiếng Nhật' },
+  { key: 'zh-Hans', label: 'Trung Giản thể' },
+  { key: 'zh-Hant', label: 'Trung Phồn thể' },
+];
+
+export default function ArticlesScreen() {
+  const router = useRouter();
+  const {
+    repo,
+    theme,
+    syncing,
+    syncMessage,
+    clearSyncMessage,
+    syncNow,
+    dataVersion,
+  } = useApp();
+
+  const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
+  const [sourceFilter, setSourceFilter] = useState<string>('all');
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const visibleSources = useMemo(() => {
+    if (scriptFilter === 'all') return NEWSPAPER_SOURCES;
+    return NEWSPAPER_SOURCES.filter((s) => s.script === scriptFilter);
+  }, [scriptFilter]);
+
+  const loadArticles = useCallback(async () => {
+    if (!repo) return;
+    setLoading(true);
+    try {
+      const list = await repo.getArticles({
+        script: scriptFilter === 'all' ? undefined : scriptFilter,
+        sourceId: sourceFilter === 'all' ? undefined : sourceFilter,
+      });
+      setArticles(list);
+    } finally {
+      setLoading(false);
+    }
+  }, [repo, scriptFilter, sourceFilter]);
+
+  useEffect(() => {
+    void loadArticles();
+  }, [loadArticles, dataVersion]);
+
+  const handleSelectScript = (next: ScriptFilter) => {
+    setScriptFilter(next);
+    if (
+      sourceFilter !== 'all' &&
+      next !== 'all' &&
+      !NEWSPAPER_SOURCES.some((s) => s.id === sourceFilter && s.script === next)
+    ) {
+      setSourceFilter('all');
+    }
+  };
+
+  const handleRefresh = useCallback(async () => {
+    await syncNow(undefined, false);
+    await loadArticles();
+  }, [syncNow, loadArticles]);
+
+  const renderArticle = ({ item }: { item: Article }) => {
+    const scriptColors = theme.scripts[item.script] ?? theme.scripts.ja;
+    const dominantLevel = item.level_summary?.dominant ?? null;
+    const levelColors = getLevelBadgeColors(theme, dominantLevel);
+
+    return (
+      <TouchableOpacity
+        activeOpacity={0.78}
+        onPress={() => router.push(`/article/${item.id}`)}
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.card,
+            borderColor: theme.borderSubtle,
+          },
+        ]}
+      >
+        {/* Top meta badges */}
+        <View style={styles.cardMetaRow}>
+          <View style={styles.badgesLeft}>
+            <View
+              style={[
+                styles.sourcePill,
+                { backgroundColor: theme.surfaceAlt },
+              ]}
+            >
+              <Text style={[styles.sourceText, { color: theme.text }]}>
+                {item.source_name}
+              </Text>
+            </View>
+            <Badge
+              label={getScriptLabel(item.script)}
+              bg={scriptColors.bg}
+              fg={scriptColors.fg}
+              border={scriptColors.border}
+            />
+            {dominantLevel ? (
+              <Badge
+                label={String(dominantLevel)}
+                bg={levelColors.bg}
+                fg={levelColors.fg}
+                border={levelColors.border}
+              />
+            ) : null}
+          </View>
+          <Text style={[styles.dateText, { color: theme.textMuted }]}>
+            {formatPublishedDate(item.published_at)}
+          </Text>
+        </View>
+
+        {/* Titles */}
+        <Text style={[styles.titleOriginal, { color: theme.text }]}>
+          {item.title}
+        </Text>
+        {item.title_vi ? (
+          <Text
+            numberOfLines={2}
+            style={[styles.titleVi, { color: theme.textSecondary }]}
+          >
+            {item.title_vi}
+          </Text>
+        ) : null}
+
+        {/* Footer info */}
+        <View style={styles.cardFooter}>
+          <Text style={[styles.footerMeta, { color: theme.textMuted }]}>
+            {item.paragraphs.length} đoạn văn
+          </Text>
+          <View style={styles.readMoreRow}>
+            <Text style={[styles.readMoreText, { color: theme.primary }]}>
+              Đọc ngay
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={theme.primary} />
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      {/* Top sync action bar */}
+      <View
+        style={[
+          styles.headerActionBar,
+          {
+            backgroundColor: theme.surface,
+            borderBottomColor: theme.borderSubtle,
+          },
+        ]}
+      >
+        <TouchableOpacity
+          activeOpacity={0.8}
+          disabled={syncing}
+          onPress={handleRefresh}
+          style={[
+            styles.syncBtn,
+            {
+              backgroundColor: theme.primaryMuted,
+              borderColor: theme.primary + '40',
+            },
+          ]}
+        >
+          {syncing ? (
+            <ActivityIndicator size="small" color={theme.primary} />
+          ) : (
+            <Ionicons
+              name="cloud-download-outline"
+              size={17}
+              color={theme.primary}
+            />
+          )}
+          <Text style={[styles.syncBtnText, { color: theme.primary }]}>
+            {syncing ? 'Đang cập nhật báo mới...' : 'Cập nhật báo mới'}
+          </Text>
+        </TouchableOpacity>
+
+        {/* Script filter chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipRow}
+        >
+          {SCRIPT_FILTERS.map((f) => {
+            const active = scriptFilter === f.key;
+            return (
+              <TouchableOpacity
+                key={f.key}
+                activeOpacity={0.75}
+                onPress={() => handleSelectScript(f.key)}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                    borderColor: active ? theme.primary : theme.borderSubtle,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    { color: active ? theme.primaryText : theme.textSecondary },
+                  ]}
+                >
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {/* Source filter chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.sourceRow}
+        >
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => setSourceFilter('all')}
+            style={[
+              styles.sourceChip,
+              {
+                backgroundColor:
+                  sourceFilter === 'all' ? theme.primaryMuted : 'transparent',
+                borderColor:
+                  sourceFilter === 'all' ? theme.primary : theme.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.sourceChipText,
+                {
+                  color:
+                    sourceFilter === 'all'
+                      ? theme.primary
+                      : theme.textSecondary,
+                },
+              ]}
+            >
+              Mọi nguồn báo
+            </Text>
+          </TouchableOpacity>
+
+          {visibleSources.map((src) => {
+            const active = sourceFilter === src.id;
+            return (
+              <TouchableOpacity
+                key={src.id}
+                activeOpacity={0.75}
+                onPress={() => setSourceFilter(src.id)}
+                style={[
+                  styles.sourceChip,
+                  {
+                    backgroundColor: active ? theme.primaryMuted : 'transparent',
+                    borderColor: active ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sourceChipText,
+                    { color: active ? theme.primary : theme.textSecondary },
+                  ]}
+                >
+                  {src.id === 'asahi'
+                    ? 'Asahi (朝日)'
+                    : src.id === 'mainichi'
+                    ? 'Mainichi (毎日)'
+                    : src.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Sync message banner */}
+      {syncMessage ? (
+        <View
+          style={[
+            styles.syncBanner,
+            {
+              backgroundColor: syncMessage.startsWith('Lỗi')
+                ? theme.dangerBg
+                : theme.infoBg,
+              borderBottomColor: theme.borderSubtle,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.syncBannerText,
+              {
+                color: syncMessage.startsWith('Lỗi')
+                  ? theme.danger
+                  : theme.info,
+              },
+            ]}
+          >
+            {syncMessage}
+          </Text>
+          <TouchableOpacity onPress={clearSyncMessage} hitSlop={8}>
+            <Ionicons name="close" size={18} color={theme.textMuted} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {/* Articles list */}
+      {loading && articles.length === 0 ? (
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator size="large" color={theme.primary} />
+        </View>
+      ) : (
+        <FlatList
+          data={articles}
+          keyExtractor={(item) => item.id}
+          renderItem={renderArticle}
+          contentContainerStyle={[
+            styles.listContent,
+            articles.length === 0 && styles.emptyList,
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={syncing}
+              onRefresh={handleRefresh}
+              tintColor={theme.primary}
+              colors={[theme.primary]}
+            />
+          }
+          ListEmptyComponent={
+            <EmptyState
+              theme={theme}
+              icon="newspaper-outline"
+              title="Chưa có bài báo phù hợp"
+              subtitle="Hãy thử đổi bộ lọc nguồn báo hoặc nhấn Cập nhật báo mới để đồng bộ nội dung offline."
+              actionLabel="Xóa bộ lọc"
+              onAction={() => {
+                setScriptFilter('all');
+                setSourceFilter('all');
+              }}
+            />
+          }
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  headerActionBar: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm + 2,
+    gap: spacing.sm,
+  },
+  syncBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    paddingVertical: spacing.sm + 1,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  syncBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  chipRow: {
+    paddingHorizontal: spacing.lg,
+    gap: spacing.sm,
+  },
+  filterChip: {
+    paddingHorizontal: spacing.md + 2,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  sourceRow: {
+    paddingHorizontal: spacing.lg,
+    gap: 6,
+  },
+  sourceChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  sourceChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  syncBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  syncBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '500',
+  },
+  loadingWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listContent: {
+    padding: spacing.lg,
+    gap: spacing.md,
+    paddingBottom: spacing.xxxl,
+  },
+  emptyList: {
+    flexGrow: 1,
+  },
+  card: {
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  cardMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  badgesLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    flex: 1,
+  },
+  sourcePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.xs,
+  },
+  sourceText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  dateText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+  },
+  titleOriginal: {
+    ...typography.cardTitle,
+    marginTop: 2,
+  },
+  titleVi: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+    paddingTop: spacing.xs,
+  },
+  footerMeta: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  readMoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  readMoreText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+});

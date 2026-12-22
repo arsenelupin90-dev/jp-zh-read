@@ -1,0 +1,102 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'app/**'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build-apk:
+    name: Build Release APK (Android)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript check and Jest tests
+        run: |
+          npx tsc --noEmit
+          npm test
+
+      - name: Expo Prebuild (Android)
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Configure release signing keystore (secret or debug fallback)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Using configured release signing keystore from secrets"
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+            cat <<EOF >> android/gradle.properties
+          MYAPP_RELEASE_STORE_FILE=release.keystore
+          MYAPP_RELEASE_KEY_ALIAS=${KEY_ALIAS:-release}
+          MYAPP_RELEASE_STORE_PASSWORD=${KEYSTORE_PASSWORD}
+          MYAPP_RELEASE_KEY_PASSWORD=${KEY_PASSWORD}
+          EOF
+            node -e '
+              const fs = require("fs");
+              const p = "android/app/build.gradle";
+              let g = fs.readFileSync(p, "utf8");
+              if (!g.includes("signingConfigs.release")) {
+                g = g.replace(
+                  /signingConfigs\s*\{/,
+                  `signingConfigs {\n        release {\n            storeFile file(MYAPP_RELEASE_STORE_FILE)\n            storePassword MYAPP_RELEASE_STORE_PASSWORD\n            keyAlias MYAPP_RELEASE_KEY_ALIAS\n            keyPassword MYAPP_RELEASE_KEY_PASSWORD\n        }`
+                );
+                g = g.replace(
+                  /release\s*\{([\s\S]*?)signingConfig\s+signingConfigs\.debug/,
+                  `release {$1signingConfig signingConfigs.release`
+                );
+                fs.writeFileSync(p, g);
+              }
+            '
+          else
+            echo "No release keystore secrets set — generating fallback self-signed keystore"
+            keytool -genkeypair -v \
+              -keystore android/app/debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=JPZHReader,O=OfflineApp,C=VN" || true
+          fi
+
+      - name: Build Android Release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Upload app-release.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30

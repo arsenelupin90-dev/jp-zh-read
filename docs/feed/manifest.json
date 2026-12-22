@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-22T14:46:35Z",
+  "packs": [
+    {
+      "id": "pack_2026-12-22",
+      "date": "2026-12-22",
+      "url": "packs/pack_2026-12-22.json.gz",
+      "sha256": "86ebe947acd4c0a5ac95579d44395cc67dd109aa5b5712aa968143b8d3902dfb",
+      "article_count": 8,
+      "size_bytes": 204584,
+      "languages": [
+        "ja",
+        "zh-Hans"
+      ]
+    }
+  ]
+}

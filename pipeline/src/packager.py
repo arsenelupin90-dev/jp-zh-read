@@ -1,0 +1,325 @@
+"""Content pack builder, gzip packager, and manifest generator."""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import logging
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from pipeline.src.dictionaries.lookup import DictionaryLookup
+from pipeline.src.models import (
+    SCHEMA_VERSION,
+    RawArticle,
+    validate_content_pack,
+    validate_manifest,
+)
+from pipeline.src.nlp.ja_analyzer import JapaneseAnalyzer
+from pipeline.src.nlp.zh_analyzer import ChineseAnalyzer
+from pipeline.src.translator import TranslatorService
+
+logger = logging.getLogger(__name__)
+
+
+def sha1_of_url(url: str) -> str:
+    return hashlib.sha1((url or "").encode("utf-8")).hexdigest()
+
+
+def compute_level_summary(counts: Counter) -> Dict[str, Any]:
+    if not counts:
+        return {"dominant": None, "counts": {}}
+    ordered = dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+    dominant = next(iter(ordered))
+    return {"dominant": dominant, "counts": ordered}
+
+
+def build_demo_articles() -> List[RawArticle]:
+    """Fallback curated demo articles (ONLY used when --demo-if-blocked is set and live sources fail)."""
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return [
+        RawArticle(
+            source_id="asahi",
+            source_name="朝日新聞",
+            language="ja",
+            script="ja",
+            url="https://www.asahi.com/demo/economy-ai-2026",
+            published_at=now_iso,
+            title="日本政府、環境技術と企業投資の拡大計画を発表",
+            paragraphs=[
+                "日本政府は今日、国際会議で新しい環境技術の研究開発計画を発表した。企業による投資を拡大し、経済の安定した成長を目指す方針だ。",
+                "専門家によると、エネルギー対策は今後の社会にとって最も重要な課題の一つであり、学校や大学での教育と国際協力が必要だという。",
+            ],
+        ),
+        RawArticle(
+            source_id="thepaper",
+            source_name="澎湃新闻",
+            language="zh",
+            script="zh-Hans",
+            url="https://www.thepaper.cn/demo/ai-economy-2026",
+            published_at=now_iso,
+            title="人工智能推动企业创新与经济稳定增长",
+            paragraphs=[
+                "目前，全球经济面对多重挑战，但人工智能和半导体产业的企业投资持续增加。专家表示，新技术将显著提高生产效率。",
+                "政府宣布将继续支持绿色能源和数字网络建设，通过国际合作改善市场环境，实现可持续发展的目标。",
+            ],
+        ),
+        RawArticle(
+            source_id="udn",
+            source_name="聯合報",
+            language="zh",
+            script="zh-Hant",
+            url="https://udn.com/demo/taiwan-tech-2026",
+            published_at=now_iso,
+            title="台灣企業加速投資人工智能與綠色能源",
+            paragraphs=[
+                "根據最新調查，台灣科技產業今年持續增加研發投資，希望在全球供應鏈中保持重要地位。專家指出，氣候變化對市場帶來新挑戰。",
+                "政府強調，未來將透過政策改革與國際合作推動創新，改善社會經濟環境並創造更多發展機會。",
+            ],
+        ),
+    ]
+
+
+class Packager:
+    """Transforms RawArticle objects into a validated ContentPack + .json.gz + manifest.json."""
+
+    def __init__(
+        self,
+        dict_lookup: Optional[DictionaryLookup] = None,
+        translator: Optional[TranslatorService] = None,
+        ja_analyzer: Optional[JapaneseAnalyzer] = None,
+        zh_analyzer: Optional[ChineseAnalyzer] = None,
+    ) -> None:
+        self.dict_lookup = dict_lookup or DictionaryLookup()
+        self.translator = translator
+        self.ja_analyzer = ja_analyzer or JapaneseAnalyzer()
+        self.zh_analyzer = zh_analyzer or ChineseAnalyzer()
+
+    def process_article(self, raw: RawArticle, vocab: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+        """Run NLP, dictionary lookup, Hán-Việt, and Vietnamese translation on one article."""
+        level_counts: Counter = Counter()
+        lang_src = raw.script  # "ja" | "zh-Hans" | "zh-Hant"
+
+        # Split all paragraphs into sentences first so we can batch-translate cleanly
+        para_sentences: List[List[str]] = []
+        all_texts_to_translate: List[str] = [raw.title]
+        for ptext in raw.paragraphs:
+            if raw.language == "ja":
+                sents = self.ja_analyzer.split_sentences(ptext)
+            else:
+                sents = self.zh_analyzer.split_sentences(ptext)
+            para_sentences.append(sents)
+            all_texts_to_translate.append(ptext)
+            all_texts_to_translate.extend(sents)
+
+        tr_map: Dict[str, str] = {}
+        if self.translator is not None:
+            tr_map = self.translator.translate_batch(all_texts_to_translate, src_lang=lang_src)
+
+        title_vi = tr_map.get(raw.title.strip(), "")
+        paragraphs_out: List[Dict[str, Any]] = []
+
+        for p_idx, (ptext, sents) in enumerate(zip(raw.paragraphs, para_sentences)):
+            sents_out: List[Dict[str, Any]] = []
+            for s_idx, stext in enumerate(sents):
+                tokens_out: List[Dict[str, Any]] = []
+                if raw.language == "ja":
+                    analyzed = self.ja_analyzer.tokenize(stext)
+                    for tok in analyzed:
+                        if tok.is_punct:
+                            tokens_out.append({
+                                "s": tok.surface,
+                                "l": tok.lemma,
+                                "r": "",
+                                "p": True,
+                                "lvl": None,
+                                "vid": None,
+                            })
+                            continue
+                        vid = f"ja:{tok.lemma}"
+                        if vid not in vocab:
+                            vocab[vid] = self.dict_lookup.lookup_ja(
+                                lemma=tok.lemma,
+                                surface=tok.surface,
+                                default_reading=tok.reading,
+                                default_pos=tok.pos,
+                            )
+                        entry = vocab[vid]
+                        lvl = entry.get("level")
+                        if lvl:
+                            level_counts[lvl] += 1
+                        tokens_out.append({
+                            "s": tok.surface,
+                            "l": tok.lemma,
+                            "r": tok.reading or entry.get("reading", ""),
+                            "p": False,
+                            "lvl": lvl,
+                            "vid": vid,
+                        })
+                else:
+                    analyzed_zh = self.zh_analyzer.tokenize(stext, script=raw.script)
+                    for tok in analyzed_zh:
+                        if tok.is_punct:
+                            tokens_out.append({
+                                "s": tok.surface,
+                                "l": tok.simplified,
+                                "r": "",
+                                "p": True,
+                                "lvl": None,
+                                "vid": None,
+                            })
+                            continue
+                        # Canonical vocab key uses Simplified so zh-Hans and zh-Hant share entries
+                        vid = f"zh:{tok.simplified}"
+                        if vid not in vocab:
+                            vocab[vid] = self.dict_lookup.lookup_zh(
+                                simplified=tok.simplified,
+                                traditional=tok.traditional,
+                                reading=tok.reading,
+                                default_pos=tok.pos,
+                            )
+                        entry = vocab[vid]
+                        lvl = entry.get("level")
+                        if lvl:
+                            level_counts[lvl] += 1
+                        tokens_out.append({
+                            "s": tok.surface,
+                            "l": tok.simplified,
+                            "r": tok.reading or entry.get("reading", ""),
+                            "p": False,
+                            "lvl": lvl,
+                            "vid": vid,
+                        })
+
+                sents_out.append({
+                    "index": s_idx,
+                    "text": stext,
+                    "translation_vi": tr_map.get(stext.strip(), ""),
+                    "tokens": tokens_out,
+                })
+
+            paragraphs_out.append({
+                "index": p_idx,
+                "text": ptext,
+                "translation_vi": tr_map.get(ptext.strip(), ""),
+                "sentences": sents_out,
+            })
+
+        return {
+            "id": sha1_of_url(raw.url),
+            "source_id": raw.source_id,
+            "source_name": raw.source_name,
+            "language": raw.language,
+            "script": raw.script,
+            "url": raw.url,
+            "published_at": raw.published_at,
+            "title": raw.title,
+            "title_vi": title_vi,
+            "level_summary": compute_level_summary(level_counts),
+            "paragraphs": paragraphs_out,
+        }
+
+    def build_pack(
+        self,
+        raw_articles: List[RawArticle],
+        pack_date: Optional[str] = None,
+        backfill_vocab_limit: int = 80,
+    ) -> Dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        date_str = pack_date or now.strftime("%Y-%m-%d")
+        pack_id = f"pack_{date_str}"
+        generated_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        # Deduplicate articles by sha1(url)
+        seen_ids = set()
+        deduped: List[RawArticle] = []
+        for art in raw_articles:
+            aid = sha1_of_url(art.url)
+            if aid in seen_ids:
+                continue
+            seen_ids.add(aid)
+            deduped.append(art)
+
+        vocab: Dict[str, Dict[str, Any]] = {}
+        articles_out: List[Dict[str, Any]] = []
+        for art in deduped:
+            articles_out.append(self.process_article(art, vocab))
+
+        if self.translator is not None and self.translator.enabled and backfill_vocab_limit > 0:
+            filled = self.translator.backfill_vocab_vi(vocab, max_new_lookups=backfill_vocab_limit)
+            logger.info("Backfilled Vietnamese meanings for %d vocab entries", filled)
+
+        pack = {
+            "schema_version": SCHEMA_VERSION,
+            "pack_id": pack_id,
+            "generated_at": generated_at,
+            "articles": articles_out,
+            "vocab": vocab,
+        }
+        validate_content_pack(pack)
+        return pack
+
+
+def write_pack_and_manifest(
+    pack: Dict[str, Any],
+    out_dir: Path,
+    sample_out: Optional[Path] = None,
+    max_packs_in_manifest: int = 30,
+) -> Tuple[Path, Path]:
+    """Write gzipped pack, update manifest.json, and optionally save uncompressed sample_pack.json."""
+    out_dir = Path(out_dir)
+    packs_dir = out_dir / "packs"
+    packs_dir.mkdir(parents=True, exist_ok=True)
+
+    pack_id = pack["pack_id"]
+    date_str = pack_id.replace("pack_", "")
+    pack_filename = f"{pack_id}.json.gz"
+    pack_rel_url = f"packs/{pack_filename}"
+    pack_path = packs_dir / pack_filename
+
+    json_bytes = json.dumps(pack, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    gz_bytes = gzip.compress(json_bytes, compresslevel=6)
+    pack_path.write_bytes(gz_bytes)
+
+    sha256_hex = hashlib.sha256(gz_bytes).hexdigest()
+    languages = sorted({a["script"] for a in pack["articles"]})
+
+    new_entry = {
+        "id": pack_id,
+        "date": date_str,
+        "url": pack_rel_url,
+        "sha256": sha256_hex,
+        "article_count": len(pack["articles"]),
+        "size_bytes": len(gz_bytes),
+        "languages": languages,
+    }
+
+    manifest_path = out_dir / "manifest.json"
+    existing_packs: List[Dict[str, Any]] = []
+    if manifest_path.exists():
+        try:
+            old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            existing_packs = [p for p in old_manifest.get("packs", []) if p.get("id") != pack_id]
+        except Exception as exc:
+            logger.warning("Could not read existing manifest.json (%s); recreating", exc)
+
+    merged_packs = [new_entry] + existing_packs
+    merged_packs.sort(key=lambda p: p.get("date", ""), reverse=True)
+    merged_packs = merged_packs[:max_packs_in_manifest]
+
+    manifest = {
+        "schema_version": SCHEMA_VERSION,
+        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "packs": merged_packs,
+    }
+    validate_manifest(manifest)
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if sample_out is not None:
+        sample_out = Path(sample_out)
+        sample_out.parent.mkdir(parents=True, exist_ok=True)
+        sample_out.write_text(json.dumps(pack, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return pack_path, manifest_path

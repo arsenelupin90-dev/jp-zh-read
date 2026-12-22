@@ -1,0 +1,991 @@
+import {
+  AppSettings,
+  Article,
+  ArticleFilter,
+  Card,
+  CardState,
+  ContentPack,
+  CreateCardInput,
+  DatabaseAdapter,
+  Deck,
+  DeckConfig,
+  DeckWithStats,
+  Language,
+  LevelSummary,
+  Paragraph,
+  ReviewLog,
+  ReviewOutcome,
+  ReviewRating,
+  ScriptType,
+  StorageStats,
+  StudyQueueResult,
+  SyncedPackRecord,
+  VocabEntry,
+  VocabFilter,
+  VocabWithStatus,
+  WordStatus,
+} from '../types';
+import { DEFAULT_DECK_CONFIG } from '../srs/sm2';
+import {
+  buildStudyQueue,
+  createEmptyCard,
+  getStartOfLocalDay,
+  getStudyQueueStats,
+  reviewCard,
+} from '../srs/scheduler';
+import { DEFAULT_DECK_IDS, DEFAULT_SETTINGS, SCHEMA_SQL } from './schema';
+
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function rowToArticle(row: Record<string, unknown>): Article {
+  return {
+    id: String(row.id),
+    source_id: String(row.source_id),
+    source_name: String(row.source_name),
+    language: String(row.language) as Language,
+    script: String(row.script) as ScriptType,
+    url: String(row.url),
+    published_at: String(row.published_at),
+    title: String(row.title),
+    title_vi: String(row.title_vi),
+    level_summary: safeJsonParse<LevelSummary>(
+      row.level_summary_json as string,
+      { dominant: null, counts: {} }
+    ),
+    paragraphs: safeJsonParse<Paragraph[]>(row.paragraphs_json as string, []),
+  };
+}
+
+function rowToDeck(row: Record<string, unknown>): Deck {
+  const parsed = safeJsonParse<Partial<DeckConfig>>(
+    row.config_json as string,
+    {}
+  );
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    description: String(row.description ?? ''),
+    language: (row.language as Language | null) ?? null,
+    config: { ...DEFAULT_DECK_CONFIG, ...parsed },
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function rowToCard(row: Record<string, unknown>): Card {
+  return {
+    id: String(row.id),
+    deckId: String(row.deck_id),
+    vocabId: row.vocab_id ? String(row.vocab_id) : null,
+    language: String(row.language) as Language,
+    script: String(row.script) as ScriptType,
+    frontWord: String(row.front_word),
+    simplified: row.simplified ? String(row.simplified) : null,
+    traditional: row.traditional ? String(row.traditional) : null,
+    reading: String(row.reading ?? ''),
+    hanViet: String(row.han_viet ?? ''),
+    level: row.level ? String(row.level) : null,
+    pos: String(row.pos ?? ''),
+    meaningsVi: safeJsonParse<string[]>(row.meanings_vi_json as string, []),
+    meaningsEn: safeJsonParse<string[]>(row.meanings_en_json as string, []),
+    exampleSentence: String(row.example_sentence ?? ''),
+    exampleTranslationVi: String(row.example_translation_vi ?? ''),
+    sourceArticleId: row.source_article_id
+      ? String(row.source_article_id)
+      : null,
+    sourceArticleTitle: String(row.source_article_title ?? ''),
+    state: String(row.state) as CardState,
+    stepIndex: Number(row.step_index ?? 0),
+    dueAt: Number(row.due_at),
+    lastReviewAt:
+      row.last_review_at !== null && row.last_review_at !== undefined
+        ? Number(row.last_review_at)
+        : null,
+    reps: Number(row.reps ?? 0),
+    lapses: Number(row.lapses ?? 0),
+    suspended: Boolean(Number(row.suspended ?? 0)),
+    isLeech: Boolean(Number(row.is_leech ?? 0)),
+    intervalDays: Number(row.interval_days ?? 0),
+    easeFactor: Number(row.ease_factor ?? DEFAULT_DECK_CONFIG.startingEase),
+    stability: Number(row.stability ?? 0),
+    difficulty: Number(row.difficulty ?? 0),
+    scheduledDays: Number(row.scheduled_days ?? 0),
+    elapsedDays: Number(row.elapsed_days ?? 0),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function rowToReviewLog(row: Record<string, unknown>): ReviewLog {
+  return {
+    id: String(row.id),
+    cardId: String(row.card_id),
+    deckId: String(row.deck_id),
+    rating: Number(row.rating) as ReviewRating,
+    algorithm: String(row.algorithm) as 'fsrs' | 'sm2',
+    stateBefore: String(row.state_before) as CardState,
+    stateAfter: String(row.state_after) as CardState,
+    intervalBeforeDays: Number(row.interval_before_days ?? 0),
+    intervalAfterDays: Number(row.interval_after_days ?? 0),
+    easeBefore: Number(row.ease_before ?? 2.5),
+    easeAfter: Number(row.ease_after ?? 2.5),
+    stabilityBefore: Number(row.stability_before ?? 0),
+    stabilityAfter: Number(row.stability_after ?? 0),
+    difficultyBefore: Number(row.difficulty_before ?? 0),
+    difficultyAfter: Number(row.difficulty_after ?? 0),
+    elapsedDays: Number(row.elapsed_days ?? 0),
+    reviewedAt: Number(row.reviewed_at),
+  };
+}
+
+export class AppRepository {
+  constructor(private readonly db: DatabaseAdapter) {}
+
+  async initialize(
+    seedPack?: ContentPack
+  ): Promise<{ seeded: boolean }> {
+    await this.db.execAsync(SCHEMA_SQL);
+    await this.ensureDefaultDecks();
+
+    let seeded = false;
+    if (seedPack) {
+      const countRow = await this.db.getFirstAsync<{ cnt: number }>(
+        'SELECT COUNT(*) AS cnt FROM articles'
+      );
+      if ((countRow?.cnt ?? 0) === 0) {
+        await this.upsertContentPack(seedPack, {
+          date: seedPack.pack_id.replace(/^pack_/, ''),
+          sha256: 'seed',
+          sizeBytes: 0,
+        });
+        await this.seedStarterFlashcards(seedPack);
+        seeded = true;
+      }
+    }
+
+    return { seeded };
+  }
+
+  private async ensureDefaultDecks(): Promise<void> {
+    const existing = await this.db.getFirstAsync<{ cnt: number }>(
+      'SELECT COUNT(*) AS cnt FROM decks'
+    );
+    if ((existing?.cnt ?? 0) > 0) return;
+
+    const now = Date.now();
+    await this.db.runAsync(
+      `INSERT OR IGNORE INTO decks (id, name, description, language, config_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        DEFAULT_DECK_IDS.JAPANESE,
+        'Tiếng Nhật',
+        'Từ vựng báo Nhật (JLPT N5–N1, Furigana & Hán-Việt)',
+        'ja',
+        JSON.stringify(DEFAULT_DECK_CONFIG),
+        now,
+        now,
+      ]
+    );
+    await this.db.runAsync(
+      `INSERT OR IGNORE INTO decks (id, name, description, language, config_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        DEFAULT_DECK_IDS.CHINESE,
+        'Tiếng Trung',
+        'Từ vựng báo Trung Giản & Phồn thể (HSK 3.0, Pinyin & Hán-Việt)',
+        'zh',
+        JSON.stringify(DEFAULT_DECK_CONFIG),
+        now + 1,
+        now + 1,
+      ]
+    );
+  }
+
+  private async seedStarterFlashcards(pack: ContentPack): Promise<void> {
+    const cardCount = await this.db.getFirstAsync<{ cnt: number }>(
+      'SELECT COUNT(*) AS cnt FROM cards'
+    );
+    if ((cardCount?.cnt ?? 0) > 0) return;
+
+    const picked = new Set<string>();
+    let jaCount = 0;
+    let zhCount = 0;
+
+    for (const article of pack.articles) {
+      const targetDeckId =
+        article.language === 'ja'
+          ? DEFAULT_DECK_IDS.JAPANESE
+          : DEFAULT_DECK_IDS.CHINESE;
+      for (const p of article.paragraphs) {
+        for (const s of p.sentences) {
+          for (const t of s.tokens) {
+            if (t.p || !t.vid || picked.has(t.vid)) continue;
+            const vocab = pack.vocab[t.vid];
+            if (!vocab) continue;
+            if (article.language === 'ja' && jaCount >= 4) continue;
+            if (article.language === 'zh' && zhCount >= 4) continue;
+            if (!vocab.meanings_vi.length && !vocab.meanings_en.length) continue;
+
+            picked.add(t.vid);
+            await this.createCardFromVocab(targetDeckId, t.vid, vocab, {
+              script: article.script,
+              exampleSentence: s.text,
+              exampleTranslationVi: s.translation_vi,
+              sourceArticleId: article.id,
+              sourceArticleTitle: `${article.source_name} — ${article.title}`,
+            });
+            if (article.language === 'ja') jaCount += 1;
+            else zhCount += 1;
+          }
+        }
+      }
+    }
+  }
+
+  // ============================================================
+  // Content Pack Ingestion
+  // ============================================================
+
+  async upsertContentPack(
+    pack: ContentPack,
+    meta?: { date?: string; sha256?: string; sizeBytes?: number }
+  ): Promise<{ articlesAdded: number; vocabAdded: number }> {
+    const now = Date.now();
+    let articlesAdded = 0;
+    let vocabAdded = 0;
+
+    await this.db.withTransactionAsync(async () => {
+      for (const article of pack.articles) {
+        const res = await this.db.runAsync(
+          `INSERT INTO articles (
+            id, pack_id, source_id, source_name, language, script, url,
+            published_at, title, title_vi, level_summary_json, paragraphs_json, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            pack_id = excluded.pack_id,
+            source_name = excluded.source_name,
+            title = excluded.title,
+            title_vi = excluded.title_vi,
+            level_summary_json = excluded.level_summary_json,
+            paragraphs_json = excluded.paragraphs_json`,
+          [
+            article.id,
+            pack.pack_id,
+            article.source_id,
+            article.source_name,
+            article.language,
+            article.script,
+            article.url,
+            article.published_at,
+            article.title,
+            article.title_vi,
+            JSON.stringify(article.level_summary ?? { dominant: null, counts: {} }),
+            JSON.stringify(article.paragraphs ?? []),
+            now,
+          ]
+        );
+        if (res.changes > 0) articlesAdded += 1;
+      }
+
+      for (const [vid, entry] of Object.entries(pack.vocab ?? {})) {
+        const res = await this.db.runAsync(
+          `INSERT INTO vocab (
+            id, lemma, language, reading, simplified, traditional,
+            han_viet, level, pos, meanings_vi_json, meanings_en_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            reading = CASE WHEN excluded.reading <> '' THEN excluded.reading ELSE vocab.reading END,
+            simplified = COALESCE(excluded.simplified, vocab.simplified),
+            traditional = COALESCE(excluded.traditional, vocab.traditional),
+            han_viet = CASE WHEN excluded.han_viet <> '' THEN excluded.han_viet ELSE vocab.han_viet END,
+            level = COALESCE(excluded.level, vocab.level),
+            pos = CASE WHEN excluded.pos <> '' THEN excluded.pos ELSE vocab.pos END,
+            meanings_vi_json = CASE WHEN excluded.meanings_vi_json <> '[]' THEN excluded.meanings_vi_json ELSE vocab.meanings_vi_json END,
+            meanings_en_json = CASE WHEN excluded.meanings_en_json <> '[]' THEN excluded.meanings_en_json ELSE vocab.meanings_en_json END`,
+          [
+            vid,
+            entry.lemma,
+            entry.language,
+            entry.reading ?? '',
+            entry.simplified ?? null,
+            entry.traditional ?? null,
+            entry.han_viet ?? '',
+            entry.level ?? null,
+            entry.pos ?? '',
+            JSON.stringify(entry.meanings_vi ?? []),
+            JSON.stringify(entry.meanings_en ?? []),
+          ]
+        );
+        if (res.changes > 0) vocabAdded += 1;
+      }
+
+      await this.db.runAsync(
+        `INSERT INTO synced_packs (pack_id, date, sha256, article_count, size_bytes, synced_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(pack_id) DO UPDATE SET
+           sha256 = excluded.sha256,
+           article_count = excluded.article_count,
+           size_bytes = excluded.size_bytes,
+           synced_at = excluded.synced_at`,
+        [
+          pack.pack_id,
+          meta?.date ?? pack.pack_id.replace(/^pack_/, ''),
+          meta?.sha256 ?? '',
+          pack.articles.length,
+          meta?.sizeBytes ?? 0,
+          new Date(now).toISOString(),
+        ]
+      );
+    });
+
+    return { articlesAdded, vocabAdded };
+  }
+
+  async getSyncedPacks(): Promise<SyncedPackRecord[]> {
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM synced_packs ORDER BY date DESC'
+    );
+    return rows.map((r) => ({
+      packId: String(r.pack_id),
+      date: String(r.date),
+      sha256: String(r.sha256),
+      articleCount: Number(r.article_count),
+      sizeBytes: Number(r.size_bytes),
+      syncedAt: String(r.synced_at),
+    }));
+  }
+
+  async hasSyncedPack(packId: string, sha256?: string): Promise<boolean> {
+    const row = await this.db.getFirstAsync<{ pack_id: string; sha256: string }>(
+      'SELECT pack_id, sha256 FROM synced_packs WHERE pack_id = ?',
+      [packId]
+    );
+    if (!row) return false;
+    if (sha256 && row.sha256 && row.sha256 !== sha256) return false;
+    return true;
+  }
+
+  // ============================================================
+  // Articles
+  // ============================================================
+
+  async getArticles(filter?: ArticleFilter): Promise<Article[]> {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+
+    if (filter?.language) {
+      clauses.push('language = ?');
+      params.push(filter.language);
+    }
+    if (filter?.script) {
+      clauses.push('script = ?');
+      params.push(filter.script);
+    }
+    if (filter?.sourceId) {
+      clauses.push('source_id = ?');
+      params.push(filter.sourceId);
+    }
+    if (filter?.search && filter.search.trim()) {
+      const q = `%${filter.search.trim()}%`;
+      clauses.push('(title LIKE ? OR title_vi LIKE ? OR source_name LIKE ?)');
+      params.push(q, q, q);
+    }
+
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const limitSql = filter?.limit ? `LIMIT ${Math.max(1, Math.floor(filter.limit))}` : '';
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      `SELECT * FROM articles ${where} ORDER BY published_at DESC ${limitSql}`,
+      params
+    );
+    return rows.map(rowToArticle);
+  }
+
+  async getArticleById(id: string): Promise<Article | null> {
+    const row = await this.db.getFirstAsync<Record<string, unknown>>(
+      'SELECT * FROM articles WHERE id = ?',
+      [id]
+    );
+    return row ? rowToArticle(row) : null;
+  }
+
+  // ============================================================
+  // Vocabulary & Word Status
+  // ============================================================
+
+  async getVocabById(id: string): Promise<VocabWithStatus | null> {
+    const row = await this.db.getFirstAsync<Record<string, unknown>>(
+      `SELECT v.*, ws.status AS ws_status, ws.updated_at AS ws_updated_at
+       FROM vocab v
+       LEFT JOIN word_status ws ON ws.vocab_id = v.id
+       WHERE v.id = ?`,
+      [id]
+    );
+    if (!row) return null;
+    return this.rowToVocabWithStatus(row);
+  }
+
+  async searchVocab(filter?: VocabFilter): Promise<VocabWithStatus[]> {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+
+    if (filter?.language) {
+      clauses.push('v.language = ?');
+      params.push(filter.language);
+    }
+    if (filter?.level) {
+      clauses.push('v.level = ?');
+      params.push(filter.level);
+    }
+    if (filter?.status) {
+      if (filter.status === 'new') {
+        clauses.push("(ws.status IS NULL OR ws.status = 'new')");
+      } else {
+        clauses.push('ws.status = ?');
+        params.push(filter.status);
+      }
+    }
+    if (filter?.search && filter.search.trim()) {
+      const q = `%${filter.search.trim()}%`;
+      clauses.push(
+        '(v.lemma LIKE ? OR v.reading LIKE ? OR v.han_viet LIKE ? OR v.meanings_vi_json LIKE ? OR v.meanings_en_json LIKE ? OR COALESCE(v.simplified, \'\') LIKE ? OR COALESCE(v.traditional, \'\') LIKE ?)'
+      );
+      params.push(q, q, q, q, q, q, q);
+    }
+
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const limit = filter?.limit ? Math.max(1, Math.floor(filter.limit)) : 200;
+    const offset = filter?.offset ? Math.max(0, Math.floor(filter.offset)) : 0;
+
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      `SELECT v.*, ws.status AS ws_status, ws.updated_at AS ws_updated_at
+       FROM vocab v
+       LEFT JOIN word_status ws ON ws.vocab_id = v.id
+       ${where}
+       ORDER BY v.level ASC, v.lemma ASC
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+    return rows.map((r) => this.rowToVocabWithStatus(r));
+  }
+
+  private rowToVocabWithStatus(row: Record<string, unknown>): VocabWithStatus {
+    return {
+      id: String(row.id),
+      lemma: String(row.lemma),
+      language: String(row.language) as Language,
+      reading: String(row.reading ?? ''),
+      simplified: row.simplified ? String(row.simplified) : null,
+      traditional: row.traditional ? String(row.traditional) : null,
+      han_viet: String(row.han_viet ?? ''),
+      level: (row.level as VocabEntry['level']) ?? null,
+      pos: String(row.pos ?? ''),
+      meanings_vi: safeJsonParse<string[]>(row.meanings_vi_json as string, []),
+      meanings_en: safeJsonParse<string[]>(row.meanings_en_json as string, []),
+      status: ((row.ws_status as WordStatus | null) ?? 'new') as WordStatus,
+      updatedAt:
+        row.ws_updated_at !== null && row.ws_updated_at !== undefined
+          ? Number(row.ws_updated_at)
+          : null,
+    };
+  }
+
+  async getWordStatus(vocabId: string): Promise<WordStatus> {
+    const row = await this.db.getFirstAsync<{ status: string }>(
+      'SELECT status FROM word_status WHERE vocab_id = ?',
+      [vocabId]
+    );
+    return (row?.status as WordStatus) ?? 'new';
+  }
+
+  async getAllWordStatuses(): Promise<Record<string, WordStatus>> {
+    const rows = await this.db.getAllAsync<{ vocab_id: string; status: string }>(
+      'SELECT vocab_id, status FROM word_status'
+    );
+    const map: Record<string, WordStatus> = {};
+    for (const r of rows) {
+      map[r.vocab_id] = r.status as WordStatus;
+    }
+    return map;
+  }
+
+  async setWordStatus(vocabId: string, status: WordStatus): Promise<void> {
+    const now = Date.now();
+    await this.db.runAsync(
+      `INSERT INTO word_status (vocab_id, status, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(vocab_id) DO UPDATE SET
+         status = excluded.status,
+         updated_at = excluded.updated_at`,
+      [vocabId, status, now]
+    );
+  }
+
+  // ============================================================
+  // Decks
+  // ============================================================
+
+  async getDecks(): Promise<Deck[]> {
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM decks ORDER BY created_at ASC'
+    );
+    return rows.map(rowToDeck);
+  }
+
+  async getDeckById(id: string): Promise<Deck | null> {
+    const row = await this.db.getFirstAsync<Record<string, unknown>>(
+      'SELECT * FROM decks WHERE id = ?',
+      [id]
+    );
+    return row ? rowToDeck(row) : null;
+  }
+
+  async getDecksWithStats(now: number = Date.now()): Promise<DeckWithStats[]> {
+    const decks = await this.getDecks();
+    const result: DeckWithStats[] = [];
+
+    for (const deck of decks) {
+      const cards = await this.getCardsByDeck(deck.id);
+      const logsToday = await this.getTodayReviewLogs(deck.id, now);
+      const stats = getStudyQueueStats(cards, deck.config, logsToday, now);
+      const suspendedCount = cards.filter((c) => c.suspended).length;
+
+      result.push({
+        ...deck,
+        newDue: stats.newRemaining,
+        learningDue: stats.learningDue,
+        reviewDue: stats.reviewRemaining,
+        totalDue: stats.totalDue,
+        totalCards: cards.length,
+        suspendedCount,
+        newStudiedToday: stats.newStudiedToday,
+        reviewsDoneToday: stats.reviewsDoneToday,
+      });
+    }
+
+    return result;
+  }
+
+  async createDeck(
+    name: string,
+    description: string = '',
+    config?: Partial<DeckConfig>,
+    language: Language | null = null,
+    id?: string
+  ): Promise<Deck> {
+    const now = Date.now();
+    const deckId = id ?? `deck_${now}_${Math.random().toString(36).slice(2, 8)}`;
+    const mergedConfig: DeckConfig = { ...DEFAULT_DECK_CONFIG, ...(config ?? {}) };
+
+    await this.db.runAsync(
+      `INSERT INTO decks (id, name, description, language, config_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        deckId,
+        name.trim() || 'Bộ thẻ mới',
+        description,
+        language,
+        JSON.stringify(mergedConfig),
+        now,
+        now,
+      ]
+    );
+
+    return {
+      id: deckId,
+      name: name.trim() || 'Bộ thẻ mới',
+      description,
+      language,
+      config: mergedConfig,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  async updateDeck(
+    id: string,
+    updates: {
+      name?: string;
+      description?: string;
+      language?: Language | null;
+      config?: Partial<DeckConfig>;
+    }
+  ): Promise<Deck | null> {
+    const existing = await this.getDeckById(id);
+    if (!existing) return null;
+
+    const now = Date.now();
+    const nextName = updates.name !== undefined ? updates.name.trim() || existing.name : existing.name;
+    const nextDesc = updates.description !== undefined ? updates.description : existing.description;
+    const nextLang = updates.language !== undefined ? updates.language : existing.language;
+    const nextConfig: DeckConfig = updates.config
+      ? { ...existing.config, ...updates.config }
+      : existing.config;
+
+    await this.db.runAsync(
+      `UPDATE decks SET name = ?, description = ?, language = ?, config_json = ?, updated_at = ?
+       WHERE id = ?`,
+      [nextName, nextDesc, nextLang, JSON.stringify(nextConfig), now, id]
+    );
+
+    return {
+      ...existing,
+      name: nextName,
+      description: nextDesc,
+      language: nextLang,
+      config: nextConfig,
+      updatedAt: now,
+    };
+  }
+
+  async deleteDeck(id: string): Promise<void> {
+    await this.db.withTransactionAsync(async () => {
+      await this.db.runAsync('DELETE FROM review_logs WHERE deck_id = ?', [id]);
+      await this.db.runAsync('DELETE FROM cards WHERE deck_id = ?', [id]);
+      await this.db.runAsync('DELETE FROM decks WHERE id = ?', [id]);
+    });
+  }
+
+  async resetDeckProgress(id: string, now: number = Date.now()): Promise<void> {
+    const deck = await this.getDeckById(id);
+    const startEase = deck?.config.startingEase ?? DEFAULT_DECK_CONFIG.startingEase;
+    await this.db.withTransactionAsync(async () => {
+      await this.db.runAsync('DELETE FROM review_logs WHERE deck_id = ?', [id]);
+      await this.db.runAsync(
+        `UPDATE cards SET
+          state = 'new', step_index = 0, due_at = ?, last_review_at = NULL,
+          reps = 0, lapses = 0, is_leech = 0, interval_days = 0,
+          ease_factor = ?, stability = 0, difficulty = 0,
+          scheduled_days = 0, elapsed_days = 0, updated_at = ?
+         WHERE deck_id = ?`,
+        [now, startEase, now, id]
+      );
+    });
+  }
+
+  // ============================================================
+  // Cards & Reviews
+  // ============================================================
+
+  async getCardsByDeck(deckId: string): Promise<Card[]> {
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM cards WHERE deck_id = ? ORDER BY created_at ASC',
+      [deckId]
+    );
+    return rows.map(rowToCard);
+  }
+
+  async getCardById(id: string): Promise<Card | null> {
+    const row = await this.db.getFirstAsync<Record<string, unknown>>(
+      'SELECT * FROM cards WHERE id = ?',
+      [id]
+    );
+    return row ? rowToCard(row) : null;
+  }
+
+  async hasCardForWord(deckId: string, vocabId: string): Promise<boolean> {
+    const row = await this.db.getFirstAsync<{ id: string }>(
+      'SELECT id FROM cards WHERE deck_id = ? AND vocab_id = ? LIMIT 1',
+      [deckId, vocabId]
+    );
+    return Boolean(row);
+  }
+
+  async createCard(input: CreateCardInput, now: number = Date.now()): Promise<Card> {
+    const deck = await this.getDeckById(input.deckId);
+    const card = createEmptyCard(input, deck?.config ?? DEFAULT_DECK_CONFIG, undefined, now);
+    await this.insertCard(card);
+    return card;
+  }
+
+  async createCardFromVocab(
+    deckId: string,
+    vocabId: string,
+    vocab: VocabEntry,
+    context?: {
+      script?: ScriptType;
+      frontWord?: string;
+      exampleSentence?: string;
+      exampleTranslationVi?: string;
+      sourceArticleId?: string | null;
+      sourceArticleTitle?: string;
+    }
+  ): Promise<Card> {
+    const card = await this.createCard({
+      deckId,
+      vocabId,
+      language: vocab.language,
+      script: context?.script ?? (vocab.language === 'ja' ? 'ja' : 'zh-Hans'),
+      frontWord: context?.frontWord ?? vocab.lemma,
+      simplified: vocab.simplified,
+      traditional: vocab.traditional,
+      reading: vocab.reading,
+      hanViet: vocab.han_viet,
+      level: vocab.level,
+      pos: vocab.pos,
+      meaningsVi: vocab.meanings_vi,
+      meaningsEn: vocab.meanings_en,
+      exampleSentence: context?.exampleSentence ?? '',
+      exampleTranslationVi: context?.exampleTranslationVi ?? '',
+      sourceArticleId: context?.sourceArticleId ?? null,
+      sourceArticleTitle: context?.sourceArticleTitle ?? '',
+    });
+
+    // If word was still "new", automatically mark it "learning"
+    const status = await this.getWordStatus(vocabId);
+    if (status === 'new') {
+      await this.setWordStatus(vocabId, 'learning');
+    }
+
+    return card;
+  }
+
+  async insertCard(card: Card): Promise<void> {
+    await this.db.runAsync(
+      `INSERT OR REPLACE INTO cards (
+        id, deck_id, vocab_id, language, script, front_word, simplified, traditional,
+        reading, han_viet, level, pos, meanings_vi_json, meanings_en_json,
+        example_sentence, example_translation_vi, source_article_id, source_article_title,
+        state, step_index, due_at, last_review_at, reps, lapses, suspended, is_leech,
+        interval_days, ease_factor, stability, difficulty, scheduled_days, elapsed_days,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        card.id,
+        card.deckId,
+        card.vocabId,
+        card.language,
+        card.script,
+        card.frontWord,
+        card.simplified,
+        card.traditional,
+        card.reading,
+        card.hanViet,
+        card.level,
+        card.pos,
+        JSON.stringify(card.meaningsVi),
+        JSON.stringify(card.meaningsEn),
+        card.exampleSentence,
+        card.exampleTranslationVi,
+        card.sourceArticleId,
+        card.sourceArticleTitle,
+        card.state,
+        card.stepIndex,
+        card.dueAt,
+        card.lastReviewAt,
+        card.reps,
+        card.lapses,
+        card.suspended ? 1 : 0,
+        card.isLeech ? 1 : 0,
+        card.intervalDays,
+        card.easeFactor,
+        card.stability,
+        card.difficulty,
+        card.scheduledDays,
+        card.elapsedDays,
+        card.createdAt,
+        card.updatedAt,
+      ]
+    );
+  }
+
+  async updateCard(card: Card): Promise<void> {
+    await this.insertCard({ ...card, updatedAt: Date.now() });
+  }
+
+  async toggleSuspendCard(cardId: string): Promise<Card | null> {
+    const card = await this.getCardById(cardId);
+    if (!card) return null;
+    const updated: Card = {
+      ...card,
+      suspended: !card.suspended,
+      updatedAt: Date.now(),
+    };
+    await this.insertCard(updated);
+    return updated;
+  }
+
+  async deleteCard(cardId: string): Promise<void> {
+    await this.db.withTransactionAsync(async () => {
+      await this.db.runAsync('DELETE FROM review_logs WHERE card_id = ?', [cardId]);
+      await this.db.runAsync('DELETE FROM cards WHERE id = ?', [cardId]);
+    });
+  }
+
+  async getTodayReviewLogs(
+    deckId: string,
+    now: number = Date.now()
+  ): Promise<ReviewLog[]> {
+    const startOfDay = getStartOfLocalDay(now);
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM review_logs WHERE deck_id = ? AND reviewed_at >= ? ORDER BY reviewed_at ASC',
+      [deckId, startOfDay]
+    );
+    return rows.map(rowToReviewLog);
+  }
+
+  async getStudyQueue(
+    deckId: string,
+    now: number = Date.now()
+  ): Promise<StudyQueueResult> {
+    const deck = await this.getDeckById(deckId);
+    if (!deck) {
+      return {
+        cards: [],
+        stats: {
+          newRemaining: 0,
+          learningDue: 0,
+          reviewRemaining: 0,
+          totalDue: 0,
+          newStudiedToday: 0,
+          reviewsDoneToday: 0,
+        },
+      };
+    }
+    const cards = await this.getCardsByDeck(deckId);
+    const logsToday = await this.getTodayReviewLogs(deckId, now);
+    return buildStudyQueue(cards, deck.config, logsToday, now);
+  }
+
+  async submitReview(
+    cardId: string,
+    rating: ReviewRating,
+    now: number = Date.now()
+  ): Promise<ReviewOutcome> {
+    const card = await this.getCardById(cardId);
+    if (!card) {
+      throw new Error(`Card not found: ${cardId}`);
+    }
+    const deck = await this.getDeckById(card.deckId);
+    const config = deck?.config ?? DEFAULT_DECK_CONFIG;
+    const outcome = reviewCard(card, rating, config, now);
+
+    await this.db.withTransactionAsync(async () => {
+      await this.insertCard(outcome.card);
+      await this.db.runAsync(
+        `INSERT INTO review_logs (
+          id, card_id, deck_id, rating, algorithm, state_before, state_after,
+          interval_before_days, interval_after_days, ease_before, ease_after,
+          stability_before, stability_after, difficulty_before, difficulty_after,
+          elapsed_days, reviewed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          outcome.log.id,
+          outcome.log.cardId,
+          outcome.log.deckId,
+          outcome.log.rating,
+          outcome.log.algorithm,
+          outcome.log.stateBefore,
+          outcome.log.stateAfter,
+          outcome.log.intervalBeforeDays,
+          outcome.log.intervalAfterDays,
+          outcome.log.easeBefore,
+          outcome.log.easeAfter,
+          outcome.log.stabilityBefore,
+          outcome.log.stabilityAfter,
+          outcome.log.difficultyBefore,
+          outcome.log.difficultyAfter,
+          outcome.log.elapsedDays,
+          outcome.log.reviewedAt,
+        ]
+      );
+
+      // Promote word status automatically when graduating to a solid review interval
+      if (card.vocabId) {
+        if (outcome.card.state === 'review' && outcome.card.intervalDays >= 7) {
+          await this.setWordStatus(card.vocabId, 'known');
+        } else if (outcome.card.state === 'learning' || outcome.card.state === 'relearning') {
+          await this.setWordStatus(card.vocabId, 'learning');
+        }
+      }
+    });
+
+    return outcome;
+  }
+
+  // ============================================================
+  // Settings & Storage Stats
+  // ============================================================
+
+  async getSettings(): Promise<AppSettings> {
+    const rows = await this.db.getAllAsync<{ key: string; value: string }>(
+      'SELECT key, value FROM settings'
+    );
+    const map: Record<string, string> = {};
+    for (const r of rows) {
+      map[r.key] = r.value;
+    }
+
+    return {
+      feedUrl: map.feedUrl ?? DEFAULT_SETTINGS.feedUrl,
+      autoSync: map.autoSync !== undefined ? map.autoSync === 'true' : DEFAULT_SETTINGS.autoSync,
+      defaultTtsRate:
+        map.defaultTtsRate !== undefined
+          ? Number(map.defaultTtsRate) || DEFAULT_SETTINGS.defaultTtsRate
+          : DEFAULT_SETTINGS.defaultTtsRate,
+      showFuriganaPinyin:
+        map.showFuriganaPinyin !== undefined
+          ? map.showFuriganaPinyin === 'true'
+          : DEFAULT_SETTINGS.showFuriganaPinyin,
+      showHanViet:
+        map.showHanViet !== undefined
+          ? map.showHanViet === 'true'
+          : DEFAULT_SETTINGS.showHanViet,
+      showTranslations:
+        map.showTranslations !== undefined
+          ? map.showTranslations === 'true'
+          : DEFAULT_SETTINGS.showTranslations,
+      highlightMode:
+        (map.highlightMode as AppSettings['highlightMode']) ??
+        DEFAULT_SETTINGS.highlightMode,
+      darkMode:
+        map.darkMode !== undefined
+          ? map.darkMode === 'true'
+          : DEFAULT_SETTINGS.darkMode,
+      lastSyncAt: map.lastSyncAt ? map.lastSyncAt : null,
+    };
+  }
+
+  async updateSettings(partial: Partial<AppSettings>): Promise<AppSettings> {
+    await this.db.withTransactionAsync(async () => {
+      for (const [key, value] of Object.entries(partial)) {
+        if (value === undefined) continue;
+        await this.db.runAsync(
+          `INSERT INTO settings (key, value) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          [key, value === null ? '' : String(value)]
+        );
+      }
+    });
+    return this.getSettings();
+  }
+
+  async getStorageStats(): Promise<StorageStats> {
+    const [articles, vocab, decks, cards, logs, packs, settings] =
+      await Promise.all([
+        this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM articles'),
+        this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM vocab'),
+        this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM decks'),
+        this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM cards'),
+        this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM review_logs'),
+        this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM synced_packs'),
+        this.getSettings(),
+      ]);
+
+    return {
+      articleCount: articles?.cnt ?? 0,
+      vocabCount: vocab?.cnt ?? 0,
+      deckCount: decks?.cnt ?? 0,
+      cardCount: cards?.cnt ?? 0,
+      reviewLogCount: logs?.cnt ?? 0,
+      syncedPackCount: packs?.cnt ?? 0,
+      lastSyncAt: settings.lastSyncAt,
+    };
+  }
+}
