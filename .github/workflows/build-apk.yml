@@ -38,6 +38,7 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+        npx expo install --fix
 
       - name: Run TypeScript check and Jest tests
         run: |
