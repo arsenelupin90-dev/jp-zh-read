@@ -184,4 +184,25 @@ describe('Pack Ingestion, Word Status & Sync Service', () => {
     expect(afterUnread?.read_at).toBeNull();
     db.close();
   });
+
+  test('hiddenHighlightLevels setting persists cleanly as JSON array', async () => {
+    const db = await InMemoryDatabaseAdapter.create();
+    const repo = new AppRepository(db);
+    await repo.initialize();
+
+    const initial = await repo.getSettings();
+    expect(initial.hiddenHighlightLevels).toEqual([]);
+
+    const updated = await repo.updateSettings({
+      hiddenHighlightLevels: ['HSK1', 'other'],
+    });
+    expect(updated.hiddenHighlightLevels).toEqual(['HSK1', 'other']);
+
+    const reloaded = await repo.getSettings();
+    expect(reloaded.hiddenHighlightLevels).toEqual(['HSK1', 'other']);
+
+    const cleared = await repo.updateSettings({ hiddenHighlightLevels: [] });
+    expect(cleared.hiddenHighlightLevels).toEqual([]);
+    db.close();
+  });
 });

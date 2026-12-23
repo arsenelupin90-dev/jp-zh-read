@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -356,10 +357,12 @@ class TranslatorService:
                         results[orig] = self.translate(orig, src_lang=norm_src)
         return results
 
-    def backfill_vocab_vi(self, vocab: Dict[str, dict], max_new_lookups: int = 300) -> int:
-        """Fill missing meanings_vi for vocab entries (prioritizing leveled entries first)."""
+    def backfill_vocab_vi(self, vocab: Dict[str, dict], max_new_lookups: int = 3000) -> int:
+        """Fill missing meanings_vi for vocab entries (prioritizing leveled entries, skipping pure numbers/Latin)."""
         if not self.enabled and self._conn is None:
             return 0
+
+        pure_ascii_or_num_re = re.compile(r"^[0-9A-Za-z._%+/:,\-\s]+$")
 
         # Prioritize entries with non-null JLPT/HSK level first
         prioritized_items = sorted(
@@ -380,7 +383,7 @@ class TranslatorService:
                 src_lang = "en"
             else:
                 lemma = (entry.get("lemma") or "").strip()
-                if not lemma or len(lemma) > 12:
+                if not lemma or len(lemma) > 12 or pure_ascii_or_num_re.match(lemma):
                     continue
                 src_text = lemma
                 src_lang = "ja" if entry.get("language") == "ja" else "zh-CN"

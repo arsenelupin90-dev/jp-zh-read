@@ -3,6 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { HighlightMode, Token, WordStatus } from '../../core';
 import {
   getLevelBadgeColors,
+  isNonLevelWordToken,
   radius,
   ThemeColors,
   typography,
@@ -13,6 +14,7 @@ interface RubyTokenProps {
   theme: ThemeColors;
   showRuby: boolean;
   highlightMode: HighlightMode;
+  hiddenLevels?: ReadonlySet<string>;
   status?: WordStatus;
   selected?: boolean;
   fontSize?: number;
@@ -31,6 +33,7 @@ export const RubyToken = React.memo(function RubyToken({
   theme,
   showRuby,
   highlightMode,
+  hiddenLevels,
   selected = false,
   fontSize = typography.readerToken.fontSize,
   onPress,
@@ -40,14 +43,27 @@ export const RubyToken = React.memo(function RubyToken({
 
   let bgColor: string | undefined;
   let underlineColor: string | undefined;
+  let underlineWidth = 1.5;
 
   if (selected) {
     bgColor = theme.primaryMuted;
     underlineColor = theme.primary;
-  } else if (isInteractive && highlightMode === 'level' && token.lvl) {
-    const colors = getLevelBadgeColors(theme, token.lvl);
-    bgColor = colors.highlightBg;
-    underlineColor = colors.bar;
+    underlineWidth = 2;
+  } else if (isInteractive && highlightMode === 'level') {
+    if (token.lvl) {
+      if (!hiddenLevels?.has(token.lvl)) {
+        const colors = getLevelBadgeColors(theme, token.lvl);
+        bgColor = colors.highlightBg;
+        underlineColor = colors.bar;
+        underlineWidth = 1.5;
+      }
+    } else if (isNonLevelWordToken(token)) {
+      if (!hiddenLevels?.has('other')) {
+        // Non-HSK / non-JLPT words (proper nouns, concepts): underline only by default
+        underlineColor = theme.levels.other.bar;
+        underlineWidth = 1.8;
+      }
+    }
   }
 
   const content = (
@@ -57,7 +73,7 @@ export const RubyToken = React.memo(function RubyToken({
         bgColor ? { backgroundColor: bgColor } : undefined,
         underlineColor
           ? {
-              borderBottomWidth: selected ? 2 : 1.5,
+              borderBottomWidth: underlineWidth,
               borderBottomColor: underlineColor,
             }
           : undefined,

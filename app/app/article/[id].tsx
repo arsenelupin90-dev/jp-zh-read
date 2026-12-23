@@ -52,9 +52,15 @@ export default function ArticleReaderScreen() {
     repo,
     theme,
     settings,
+    toggleHighlightLevel,
     setWordStatus,
     bumpDataVersion,
   } = useApp();
+
+  const hiddenLevelsSet = useMemo(
+    () => new Set(settings.hiddenHighlightLevels ?? []),
+    [settings.hiddenHighlightLevels]
+  );
 
   const [article, setArticle] = useState<Article | null>(null);
   const [decks, setDecks] = useState<Deck[]>([]);
@@ -403,7 +409,12 @@ export default function ArticleReaderScreen() {
             </Text>
           ) : null}
 
-          <LevelDistributionBar article={article} theme={theme} />
+          <LevelDistributionBar
+            article={article}
+            theme={theme}
+            hiddenLevels={settings.hiddenHighlightLevels}
+            onToggleLevel={(lvl) => void toggleHighlightLevel(lvl)}
+          />
 
           <Text style={[styles.tipText, { color: theme.textMuted }]}>
             Chạm vào từ bất kỳ để tra nghĩa, Hán-Việt & lưu Flashcard.
@@ -458,6 +469,7 @@ export default function ArticleReaderScreen() {
                                 theme={theme}
                                 showRuby={showRuby}
                                 highlightMode={highlightMode}
+                                hiddenLevels={hiddenLevelsSet}
                                 selected={selectedTokenKey === tokenKey}
                                 fontSize={currentFontSize}
                                 onPress={(t) =>

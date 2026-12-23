@@ -92,3 +92,23 @@ def test_hsk30_band_7_9_and_hanviet():
     assert hv.lookup("環境") == hv.lookup("环境")
     assert hv.lookup("開発") == "KHAI PHÁT"
     assert hv.lookup("経済") == "KINH TẾ"
+
+
+def test_zh_reduplication_and_glued_classifier_hsk_fallbacks():
+    lookup = DictionaryLookup()
+    # Numeral + classifier / reduplication / verb complement should resolve cleanly when stem exists
+    assert lookup.resolve_zh_level("一个") is not None
+    assert lookup.resolve_zh_level("一年") is not None
+    assert lookup.resolve_zh_level("翻翻") is not None or lookup.resolve_zh_level("看看") is not None
+    assert lookup.resolve_zh_level("2026") is None
+    assert lookup.resolve_zh_level("Nurhidayah") is None
+
+
+def test_ja_particle_and_surface_hyphen_jlpt_fallbacks():
+    lookup = DictionaryLookup()
+    assert lookup.resolve_ja_level("は") == "N5"
+    assert lookup.resolve_ja_level("の") == "N5"
+    assert lookup.resolve_ja_level("普通-普通") == "N4"
+    assert lookup.resolve_ja_level("事故") == "N4"
+    assert lookup.resolve_ja_level("再開") == "N2"
+    assert lookup.resolve_ja_level("2026") is None

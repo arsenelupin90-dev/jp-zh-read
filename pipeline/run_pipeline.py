@@ -151,7 +151,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         pack = packager.build_pack(
             raw_articles=raw_articles,
             pack_date=args.date.strip() or None,
-            backfill_vocab_limit=300 if not args.no_translate else 0,
+            backfill_vocab_limit=3000 if not args.no_translate else 0,
         )
         pack_path, manifest_path = write_pack_and_manifest(
             pack=pack,

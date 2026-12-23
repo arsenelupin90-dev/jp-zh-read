@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showHanViet: true,
   showTranslations: true,
   highlightMode: 'level',
+  hiddenHighlightLevels: [],
   darkMode: false,
   lastSyncAt: null,
 };

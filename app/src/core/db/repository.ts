@@ -978,6 +978,10 @@ export class AppRepository {
       highlightMode:
         (map.highlightMode as AppSettings['highlightMode']) ??
         DEFAULT_SETTINGS.highlightMode,
+      hiddenHighlightLevels: safeJsonParse<string[]>(
+        map.hiddenHighlightLevels,
+        DEFAULT_SETTINGS.hiddenHighlightLevels
+      ),
       darkMode:
         map.darkMode !== undefined
           ? map.darkMode === 'true'
@@ -990,10 +994,15 @@ export class AppRepository {
     await this.db.withTransactionAsync(async () => {
       for (const [key, value] of Object.entries(partial)) {
         if (value === undefined) continue;
+        const serialized = Array.isArray(value)
+          ? JSON.stringify(value)
+          : value === null
+            ? ''
+            : String(value);
         await this.db.runAsync(
           `INSERT INTO settings (key, value) VALUES (?, ?)
            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-          [key, value === null ? '' : String(value)]
+          [key, serialized]
         );
       }
     });

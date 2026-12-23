@@ -169,3 +169,26 @@ def test_backfill_vocab_prioritizes_leveled_entries_and_respects_limit(tmp_path:
     # Existing meanings_vi preserved
     assert vocab["zh:丁"]["meanings_vi"] == ["đã có"]
     tr.close()
+
+
+def test_backfill_skips_pure_numbers_and_latin_tokens(tmp_path):
+    tr = TranslatorService(cache_path=tmp_path / "cache.sqlite", enabled=True, request_delay=0)
+    called_texts = []
+
+    def fake_batch(texts, src_lang="auto"):
+        called_texts.extend(texts)
+        return {t: f"vi:{t}" for t in texts}
+
+    tr.translate_batch = fake_batch  # type: ignore[method-assign]
+    vocab = {
+        "zh:2026": {"lemma": "2026", "language": "zh", "level": None, "meanings_vi": [], "meanings_en": []},
+        "zh:Luqman": {"lemma": "Luqman", "language": "zh", "level": None, "meanings_vi": [], "meanings_en": []},
+        "zh:相册": {"lemma": "相册", "language": "zh", "level": None, "meanings_vi": [], "meanings_en": []},
+    }
+    filled = tr.backfill_vocab_vi(vocab, max_new_lookups=100)
+    assert filled == 1
+    assert called_texts == ["相册"]
+    assert vocab["zh:2026"]["meanings_vi"] == []
+    assert vocab["zh:Luqman"]["meanings_vi"] == []
+    assert vocab["zh:相册"]["meanings_vi"] == ["vi:相册"]
+    tr.close()

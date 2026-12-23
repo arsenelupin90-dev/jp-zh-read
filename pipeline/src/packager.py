@@ -266,7 +266,7 @@ class Packager:
         self,
         raw_articles: List[RawArticle],
         pack_date: Optional[str] = None,
-        backfill_vocab_limit: int = 300,
+        backfill_vocab_limit: int = 3000,
     ) -> Dict[str, Any]:
         now = datetime.now(timezone.utc)
         date_str = pack_date or now.strftime("%Y-%m-%d")

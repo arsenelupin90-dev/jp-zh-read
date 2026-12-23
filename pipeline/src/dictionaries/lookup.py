@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -103,6 +104,59 @@ BUILTIN_JA: Dict[str, Dict[str, Any]] = {
     "述べる": {"reading": "のべる", "level": "N2", "pos": "verb", "meanings_vi": ["phát biểu", "nêu rõ"], "meanings_en": ["to state", "to express"]},
     "求める": {"reading": "もとめる", "level": "N3", "pos": "verb", "meanings_vi": ["yêu cầu", "tìm kiếm"], "meanings_en": ["to seek", "to request"]},
     "高まる": {"reading": "たかまる", "level": "N2", "pos": "verb", "meanings_vi": ["tăng lên", "dâng cao"], "meanings_en": ["to rise", "to heighten"]},
+    # Common JLPT N5 particles / auxiliaries & frequent news words missing from open word lists
+    "は": {"reading": "は", "level": "N5", "pos": "particle", "meanings_vi": ["thì, là (trợ từ chủ đề)"], "meanings_en": ["topic marker"]},
+    "が": {"reading": "が", "level": "N5", "pos": "particle", "meanings_vi": ["(trợ từ chủ ngữ)"], "meanings_en": ["subject marker"]},
+    "を": {"reading": "を", "level": "N5", "pos": "particle", "meanings_vi": ["(trợ từ tân ngữ)"], "meanings_en": ["object marker"]},
+    "に": {"reading": "に", "level": "N5", "pos": "particle", "meanings_vi": ["ở, vào, cho, đến"], "meanings_en": ["to, at, in"]},
+    "で": {"reading": "で", "level": "N5", "pos": "particle", "meanings_vi": ["tại, bằng"], "meanings_en": ["at, by, with"]},
+    "の": {"reading": "の", "level": "N5", "pos": "particle", "meanings_vi": ["của"], "meanings_en": ["of (possessive)"]},
+    "へ": {"reading": "へ", "level": "N5", "pos": "particle", "meanings_vi": ["về phía, đến"], "meanings_en": ["toward"]},
+    "と": {"reading": "と", "level": "N5", "pos": "particle", "meanings_vi": ["và, với, rằng"], "meanings_en": ["and, with, that"]},
+    "も": {"reading": "も", "level": "N5", "pos": "particle", "meanings_vi": ["cũng"], "meanings_en": ["also, too"]},
+    "や": {"reading": "や", "level": "N5", "pos": "particle", "meanings_vi": ["và (liệt kê không đầy đủ)"], "meanings_en": ["and (non-exhaustive)"]},
+    "か": {"reading": "か", "level": "N5", "pos": "particle", "meanings_vi": ["không? / hay là"], "meanings_en": ["question marker / or"]},
+    "ね": {"reading": "ね", "level": "N5", "pos": "particle", "meanings_vi": ["nhé, nhỉ"], "meanings_en": ["right? / isn't it?"]},
+    "よ": {"reading": "よ", "level": "N5", "pos": "particle", "meanings_vi": ["đấy, nha"], "meanings_en": ["emphasis particle"]},
+    "から": {"reading": "から", "level": "N5", "pos": "particle", "meanings_vi": ["từ / vì"], "meanings_en": ["from / because"]},
+    "まで": {"reading": "まで", "level": "N5", "pos": "particle", "meanings_vi": ["cho đến"], "meanings_en": ["until, up to"]},
+    "より": {"reading": "より", "level": "N4", "pos": "particle", "meanings_vi": ["hơn / từ"], "meanings_en": ["than / from"]},
+    "けど": {"reading": "けど", "level": "N5", "pos": "particle", "meanings_vi": ["nhưng mà"], "meanings_en": ["but, although"]},
+    "ので": {"reading": "ので", "level": "N4", "pos": "particle", "meanings_vi": ["vì, do"], "meanings_en": ["because, since"]},
+    "のに": {"reading": "のに", "level": "N4", "pos": "particle", "meanings_vi": ["mặc dù vậy"], "meanings_en": ["even though"]},
+    "て": {"reading": "て", "level": "N5", "pos": "particle", "meanings_vi": ["(nối động từ/câu)"], "meanings_en": ["te-form conjunctive"]},
+    "た": {"reading": "た", "level": "N5", "pos": "aux", "meanings_vi": ["đã (quá khứ)"], "meanings_en": ["past tense marker"]},
+    "だ": {"reading": "だ", "level": "N5", "pos": "aux", "meanings_vi": ["là (thể thường)"], "meanings_en": ["is/be (plain)"]},
+    "です": {"reading": "です", "level": "N5", "pos": "aux", "meanings_vi": ["là (lịch sự)"], "meanings_en": ["is/be (polite)"]},
+    "ます": {"reading": "ます", "level": "N5", "pos": "aux", "meanings_vi": ["(đuôi động từ lịch sự)"], "meanings_en": ["polite verb suffix"]},
+    "ない": {"reading": "ない", "level": "N5", "pos": "aux", "meanings_vi": ["không"], "meanings_en": ["not"]},
+    "れる": {"reading": "れる", "level": "N4", "pos": "aux", "meanings_vi": ["bị, được / có thể"], "meanings_en": ["passive / potential"]},
+    "られる": {"reading": "られる", "level": "N4", "pos": "aux", "meanings_vi": ["bị, được / có thể"], "meanings_en": ["passive / potential"]},
+    "せる": {"reading": "せる", "level": "N4", "pos": "aux", "meanings_vi": ["bắt, để cho"], "meanings_en": ["causative"]},
+    "させる": {"reading": "させる", "level": "N4", "pos": "aux", "meanings_vi": ["bắt, để cho"], "meanings_en": ["causative"]},
+    "いる": {"reading": "いる", "level": "N5", "pos": "verb", "meanings_vi": ["ở, đang (người/động vật)"], "meanings_en": ["to exist (animate)"]},
+    "ある": {"reading": "ある", "level": "N5", "pos": "verb", "meanings_vi": ["có, ở (đồ vật)"], "meanings_en": ["to exist (inanimate)"]},
+    "なる": {"reading": "なる", "level": "N5", "pos": "verb", "meanings_vi": ["trở thành"], "meanings_en": ["to become"]},
+    "こと": {"reading": "こと", "level": "N5", "pos": "noun", "meanings_vi": ["việc, điều"], "meanings_en": ["thing, matter"]},
+    "もの": {"reading": "もの", "level": "N5", "pos": "noun", "meanings_vi": ["vật, thứ"], "meanings_en": ["thing, object"]},
+    "普通": {"reading": "ふつう", "level": "N4", "pos": "noun", "meanings_vi": ["bình thường, phổ thông"], "meanings_en": ["normal, ordinary"]},
+    "事故": {"reading": "じこ", "level": "N4", "pos": "noun", "meanings_vi": ["tai nạn, sự cố"], "meanings_en": ["accident, incident"]},
+    "再開": {"reading": "さいかい", "level": "N2", "pos": "noun", "meanings_vi": ["tái mở cửa, hoạt động lại"], "meanings_en": ["resumption, reopening"]},
+    "発生": {"reading": "はっせい", "level": "N3", "pos": "noun", "meanings_vi": ["phát sinh, xảy ra"], "meanings_en": ["occurrence, outbreak"]},
+    "確認": {"reading": "かくにん", "level": "N3", "pos": "noun", "meanings_vi": ["xác nhận"], "meanings_en": ["confirmation"]},
+    "関係": {"reading": "かんけい", "level": "N4", "pos": "noun", "meanings_vi": ["quan hệ, liên quan"], "meanings_en": ["relation, relationship"]},
+    "利用": {"reading": "りよう", "level": "N4", "pos": "noun", "meanings_vi": ["sử dụng, tận dụng"], "meanings_en": ["use, utilization"]},
+    "説明": {"reading": "せつめい", "level": "N4", "pos": "noun", "meanings_vi": ["giải thích"], "meanings_en": ["explanation"]},
+    "地域": {"reading": "ちいき", "level": "N3", "pos": "noun", "meanings_vi": ["khu vực, địa phương"], "meanings_en": ["region, area"]},
+    "状況": {"reading": "じょうきょう", "level": "N3", "pos": "noun", "meanings_vi": ["tình hình, tình trạng"], "meanings_en": ["situation, condition"]},
+    "被害": {"reading": "ひがい", "level": "N3", "pos": "noun", "meanings_vi": ["thiệt hại"], "meanings_en": ["damage, harm"]},
+    "原因": {"reading": "げんいん", "level": "N4", "pos": "noun", "meanings_vi": ["nguyên nhân"], "meanings_en": ["cause, reason"]},
+    "結果": {"reading": "けっか", "level": "N3", "pos": "noun", "meanings_vi": ["kết quả"], "meanings_en": ["result, outcome"]},
+    "今後": {"reading": "こんご", "level": "N3", "pos": "noun", "meanings_vi": ["từ nay về sau"], "meanings_en": ["from now on, future"]},
+    "以上": {"reading": "いじょう", "level": "N4", "pos": "noun", "meanings_vi": ["trở lên, trên"], "meanings_en": ["more than, above"]},
+    "以下": {"reading": "いか", "level": "N4", "pos": "noun", "meanings_vi": ["trở xuống, dưới"], "meanings_en": ["less than, below"]},
+    "以内": {"reading": "いない", "level": "N4", "pos": "noun", "meanings_vi": ["trong vòng"], "meanings_en": ["within"]},
+    "以外": {"reading": "いがい", "level": "N4", "pos": "noun", "meanings_vi": ["ngoài ra"], "meanings_en": ["other than, except"]},
     "広がる": {"reading": "ひろがる", "level": "N3", "pos": "verb", "meanings_vi": ["lan rộng"], "meanings_en": ["to spread", "to expand"]},
     "示す": {"reading": "しめす", "level": "N3", "pos": "verb", "meanings_vi": ["cho thấy", "chỉ ra"], "meanings_en": ["to show", "to indicate"]},
     "新しい": {"reading": "あたらしい", "level": "N5", "pos": "i-adj", "meanings_vi": ["mới"], "meanings_en": ["new"]},
@@ -250,6 +304,28 @@ def _load_json_if_exists(path: Path) -> Dict[str, Any]:
         return {}
 
 
+_HSK_RANK = {
+    "HSK1": 1,
+    "HSK2": 2,
+    "HSK3": 3,
+    "HSK4": 4,
+    "HSK5": 5,
+    "HSK6": 6,
+    "HSK7-9": 7,
+}
+_ZH_NUM_OR_DET_PREFIXES = set("一二两三四五六七八九十百千万几多这那每某第")
+_ZH_VERB_COMPLEMENT_SUFFIXES = set("了着过上下来去出进起开掉到成住完")
+_PURE_ASCII_NUM_RE = re.compile(r"^[0-9A-Za-z._%+/:,\-\s]+$")
+
+
+def _harder_hsk(a: Optional[str], b: Optional[str]) -> Optional[str]:
+    if not a:
+        return b
+    if not b:
+        return a
+    return a if _HSK_RANK.get(a, 0) >= _HSK_RANK.get(b, 0) else b
+
+
 class DictionaryLookup:
     """Unified offline lookup for Japanese (JMdict + JLPT) and Chinese (CC-CEDICT + HSK 3.0) + Hán-Việt."""
 
@@ -261,11 +337,82 @@ class DictionaryLookup:
         self._cedict: Dict[str, Dict[str, Any]] = _load_json_if_exists(self.cache_dir / "cedict.json")
         self._hsk30: Dict[str, str] = _load_json_if_exists(self.cache_dir / "hsk30.json")
 
+    def resolve_zh_level(self, simplified: str) -> Optional[str]:
+        """Look up HSK 3.0 level with reduplication and jieba numeral/complement fallbacks."""
+        s = (simplified or "").strip()
+        if not s or _PURE_ASCII_NUM_RE.match(s):
+            return None
+
+        direct = self._hsk30.get(s) or (BUILTIN_ZH.get(s, {}).get("level"))
+        if direct:
+            return direct
+
+        # Reduplications: AA -> A, AABB -> AB, A一A -> A
+        if len(s) == 2 and s[0] == s[1]:
+            lv = self._hsk30.get(s[0]) or BUILTIN_ZH.get(s[0], {}).get("level")
+            if lv:
+                return lv
+        if len(s) == 4 and s[0] == s[1] and s[2] == s[3]:
+            stem = s[0] + s[2]
+            lv = self._hsk30.get(stem) or BUILTIN_ZH.get(stem, {}).get("level")
+            if lv:
+                return lv
+        if len(s) == 3 and s[1] == "一" and s[0] == s[2]:
+            lv = self._hsk30.get(s[0]) or BUILTIN_ZH.get(s[0], {}).get("level")
+            if lv:
+                return lv
+
+        # Single glued numeral/demonstrative prefix (e.g. 一个, 一张, 一年, 那个, 多个)
+        if len(s) >= 2 and s[0] in _ZH_NUM_OR_DET_PREFIXES:
+            prefix, stem = s[0], s[1:]
+            stem_lv = self._hsk30.get(stem) or BUILTIN_ZH.get(stem, {}).get("level")
+            if stem_lv:
+                pref_lv = self._hsk30.get(prefix) or BUILTIN_ZH.get(prefix, {}).get("level")
+                return _harder_hsk(pref_lv, stem_lv)
+
+        # Single verb + aspect/result complement suffix (e.g. 过得 -> no, 做成, 配上, 登上, 拍下)
+        if len(s) >= 2 and s[-1] in _ZH_VERB_COMPLEMENT_SUFFIXES:
+            stem, suffix = s[:-1], s[-1]
+            stem_lv = self._hsk30.get(stem) or BUILTIN_ZH.get(stem, {}).get("level")
+            if stem_lv:
+                suf_lv = self._hsk30.get(suffix) or BUILTIN_ZH.get(suffix, {}).get("level")
+                return _harder_hsk(stem_lv, suf_lv)
+
+        return None
+
+    def resolve_ja_level(self, lemma: str, surface: str = "") -> Optional[str]:
+        """Look up JLPT level across lemma, unidic hyphen-stripped lemma, and surface."""
+        candidates: List[str] = []
+        for raw in (lemma, surface):
+            cleaned = (raw or "").strip()
+            if not cleaned or _PURE_ASCII_NUM_RE.match(cleaned):
+                continue
+            if cleaned not in candidates:
+                candidates.append(cleaned)
+            if "-" in cleaned:
+                base = cleaned.split("-", 1)[0].strip()
+                if base and base not in candidates:
+                    candidates.append(base)
+        for cand in candidates:
+            lv = self._jlpt.get(cand) or BUILTIN_JA.get(cand, {}).get("level")
+            if lv:
+                return lv
+        return None
+
     def lookup_ja(self, lemma: str, surface: str = "", default_reading: str = "", default_pos: str = "other") -> Dict[str, Any]:
         """Build a vocab record dict for a Japanese lemma."""
-        builtin = BUILTIN_JA.get(lemma) or (BUILTIN_JA.get(surface) if surface else None)
-        jmd = self._jmdict.get(lemma) or (self._jmdict.get(surface) if surface else None)
-        level = self._jlpt.get(lemma) or (builtin.get("level") if builtin else None)
+        base_lemma = lemma.split("-", 1)[0].strip() if "-" in lemma else lemma
+        builtin = (
+            BUILTIN_JA.get(lemma)
+            or BUILTIN_JA.get(base_lemma)
+            or (BUILTIN_JA.get(surface) if surface else None)
+        )
+        jmd = (
+            self._jmdict.get(lemma)
+            or self._jmdict.get(base_lemma)
+            or (self._jmdict.get(surface) if surface else None)
+        )
+        level = self.resolve_ja_level(lemma, surface=surface)
 
         reading = default_reading or (jmd.get("reading") if jmd else "") or (builtin.get("reading") if builtin else "")
         pos = (builtin.get("pos") if builtin else None) or (jmd.get("pos") if jmd else None) or default_pos
@@ -301,7 +448,7 @@ class DictionaryLookup:
         """Build a vocab record dict for a Chinese canonical simplified lemma."""
         builtin = BUILTIN_ZH.get(simplified)
         ced = self._cedict.get(simplified)
-        level = self._hsk30.get(simplified) or (builtin.get("level") if builtin else None)
+        level = self.resolve_zh_level(simplified)
 
         trad_out = (
             (builtin.get("traditional") if builtin else None)

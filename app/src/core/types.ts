@@ -419,6 +419,7 @@ export interface AppSettings {
   showHanViet: boolean;
   showTranslations: boolean;
   highlightMode: HighlightMode;
+  hiddenHighlightLevels: string[];
   darkMode: boolean;
   lastSyncAt: string | null;
 }

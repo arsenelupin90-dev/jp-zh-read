@@ -33,6 +33,7 @@ interface AppContextValue {
   dataVersion: number;
   bumpDataVersion: () => void;
   updateSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>;
+  toggleHighlightLevel: (level: string) => Promise<void>;
   setWordStatus: (vocabId: string, status: WordStatus) => Promise<void>;
   refreshWordStatuses: () => Promise<void>;
   syncNow: (overrideUrl?: string, silent?: boolean) => Promise<SyncResult | null>;
@@ -192,6 +193,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [settings]
   );
 
+  const toggleHighlightLevel = useCallback(
+    async (level: string): Promise<void> => {
+      const current = settings.hiddenHighlightLevels ?? [];
+      const exists = current.includes(level);
+      const next = exists
+        ? current.filter((l) => l !== level)
+        : [...current, level];
+      await updateSettings({ hiddenHighlightLevels: next });
+    },
+    [settings.hiddenHighlightLevels, updateSettings]
+  );
+
   const refreshWordStatuses = useCallback(async () => {
     const currentRepo = repoRef.current;
     if (!currentRepo) return;
@@ -269,6 +282,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dataVersion,
       bumpDataVersion,
       updateSettings,
+      toggleHighlightLevel,
       setWordStatus,
       refreshWordStatuses,
       syncNow,
@@ -289,6 +303,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dataVersion,
       bumpDataVersion,
       updateSettings,
+      toggleHighlightLevel,
       setWordStatus,
       refreshWordStatuses,
       syncNow,

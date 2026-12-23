@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import type { Article } from '../core/types';
+import type { Article, Token } from '../core/types';
 
 export type ColorSchemeMode = 'light' | 'dark' | 'system';
 
@@ -15,6 +15,7 @@ export interface BadgeColors {
 
 export interface LevelDistributionSegment {
   level: string;
+  label: string;
   count: number;
   percentage: number;
   colors: BadgeColors;
@@ -100,6 +101,9 @@ const lightLevels: Record<string, BadgeColors> = {
   HSK6: { bg: '#FEE2E2', fg: '#7F1D1D', border: '#F87171', highlightBg: 'rgba(220, 38, 38, 0.15)', bar: '#DC2626' },
   'HSK7-9': { bg: '#F3E8FF', fg: '#581C87', border: '#C084FC', highlightBg: 'rgba(147, 51, 234, 0.15)', bar: '#9333EA' },
 
+  // Non-HSK / non-JLPT words (proper nouns, specialized terms, concepts)
+  other: { bg: '#FCE7F3', fg: '#831843', border: '#F472B6', highlightBg: 'rgba(219, 39, 119, 0.12)', bar: '#DB2777' },
+
   // Fallback for null/unknown
   unknown: { bg: '#F1F5F9', fg: '#475569', border: '#CBD5E1', highlightBg: 'rgba(100, 116, 139, 0.10)', bar: '#94A3B8' },
 };
@@ -120,6 +124,9 @@ const darkLevels: Record<string, BadgeColors> = {
   HSK5: { bg: '#431407', fg: '#FDBA74', border: '#EA580C', highlightBg: 'rgba(251, 146, 60, 0.24)', bar: '#FB923C' },
   HSK6: { bg: '#450A0A', fg: '#FCA5A5', border: '#DC2626', highlightBg: 'rgba(248, 113, 113, 0.24)', bar: '#F87171' },
   'HSK7-9': { bg: '#3B0764', fg: '#D8B4FE', border: '#9333EA', highlightBg: 'rgba(192, 132, 252, 0.24)', bar: '#C084FC' },
+
+  // Non-HSK / non-JLPT words (vivid rose-pink)
+  other: { bg: '#500724', fg: '#FBCFE8', border: '#DB2777', highlightBg: 'rgba(244, 114, 182, 0.18)', bar: '#F472B6' },
 
   unknown: { bg: '#1E293B', fg: '#CBD5E1', border: '#475569', highlightBg: 'rgba(148, 163, 184, 0.14)', bar: '#64748B' },
 };
@@ -350,6 +357,15 @@ export const NEWSPAPER_SOURCES = [
 const ZH_LEVEL_ORDER = ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6', 'HSK7-9'] as const;
 const JA_LEVEL_ORDER = ['N5', 'N4', 'N3', 'N2', 'N1'] as const;
 
+const PURE_NUMBER_RE = /^[\d.,:%+\-/\s]+$/;
+
+export function isNonLevelWordToken(token: Token): boolean {
+  if (token.p || token.lvl) return false;
+  const s = (token.s ?? '').trim();
+  if (!s) return false;
+  return !PURE_NUMBER_RE.test(s);
+}
+
 export function computeArticleLevelDistribution(
   article: Article,
   theme: ThemeColors
@@ -357,26 +373,34 @@ export function computeArticleLevelDistribution(
   const order: readonly string[] =
     article.language === 'zh' ? ZH_LEVEL_ORDER : JA_LEVEL_ORDER;
 
-  // 1. Compute unique-word counts from article.paragraphs (deduplicated by vid)
+  // 1. Compute unique-word counts from article.paragraphs (deduplicated by vid or surface)
   const seen = new Map<string, string>();
+  let hasAnyTokens = false;
   for (const para of article.paragraphs ?? []) {
     for (const sent of para.sentences ?? []) {
       for (const tok of sent.tokens ?? []) {
-        if (tok.p || !tok.vid || !tok.lvl) continue;
-        if (!seen.has(tok.vid)) {
-          seen.set(tok.vid, tok.lvl);
+        if (tok.p) continue;
+        const s = (tok.s ?? '').trim();
+        if (!s) continue;
+        hasAnyTokens = true;
+        const key = tok.vid || `raw:${s}`;
+        if (tok.lvl) {
+          if (!seen.has(key)) seen.set(key, tok.lvl);
+        } else if (isNonLevelWordToken(tok)) {
+          if (!seen.has(key)) seen.set(key, 'other');
         }
       }
     }
   }
 
   let counts: Record<string, number> = {};
-  let totalLeveled = seen.size;
+  let totalLeveled = 0;
   let fallbackPercentages: Record<string, number> | undefined;
 
-  if (totalLeveled > 0) {
+  if (hasAnyTokens && seen.size > 0) {
     for (const lvl of seen.values()) {
       counts[lvl] = (counts[lvl] ?? 0) + 1;
+      totalLeveled += 1;
     }
   } else {
     // 2. Fallback to article.level_summary.percentages / counts
@@ -406,12 +430,15 @@ export function computeArticleLevelDistribution(
 
   const orderedLevels = [...order];
   for (const key of Object.keys(counts)) {
-    if (!orderedLevels.includes(key)) orderedLevels.push(key);
+    if (key !== 'other' && !orderedLevels.includes(key)) orderedLevels.push(key);
   }
   if (fallbackPercentages) {
     for (const key of Object.keys(fallbackPercentages)) {
-      if (!orderedLevels.includes(key)) orderedLevels.push(key);
+      if (key !== 'other' && !orderedLevels.includes(key)) orderedLevels.push(key);
     }
+  }
+  if ((counts.other ?? 0) > 0) {
+    orderedLevels.push('other');
   }
 
   const segments: LevelDistributionSegment[] = [];
@@ -440,12 +467,13 @@ export function computeArticleLevelDistribution(
     if (percentage > 0 || count > 0) {
       segments.push({
         level,
+        label: level === 'other' ? 'Khác' : level,
         count,
         percentage,
         colors: getLevelBadgeColors(theme, level),
       });
       // Tie-breaker: >= while iterating easiest -> hardest selects harder level
-      if (percentage >= highestPct) {
+      if (level !== 'other' && percentage >= highestPct) {
         highestPct = percentage;
         dominant = level;
       }

@@ -39,6 +39,8 @@ export default function ArticlesScreen() {
   const {
     repo,
     theme,
+    settings,
+    toggleHighlightLevel,
     syncing,
     syncMessage,
     clearSyncMessage,
@@ -189,7 +191,13 @@ export default function ArticlesScreen() {
         ) : null}
 
         {/* Level distribution bar */}
-        <LevelDistributionBar article={item} theme={theme} compact />
+        <LevelDistributionBar
+          article={item}
+          theme={theme}
+          compact
+          hiddenLevels={settings.hiddenHighlightLevels}
+          onToggleLevel={(lvl) => void toggleHighlightLevel(lvl)}
+        />
 
         {/* Footer info */}
         <View style={styles.cardFooter}>
