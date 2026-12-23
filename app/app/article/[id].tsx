@@ -31,9 +31,7 @@ import {
   WordPopupModal,
 } from '../../src/ui/components/WordPopupModal';
 import {
-  computeArticleLevelDistribution,
   formatPublishedDate,
-  getLevelBadgeColors,
   getScriptLabel,
   radius,
   spacing,
@@ -120,11 +118,6 @@ export default function ArticleReaderScreen() {
     }
     return map;
   }, [flattened]);
-
-  const distribution = useMemo(
-    () => (article ? computeArticleLevelDistribution(article, theme) : null),
-    [article, theme]
-  );
 
   useEffect(() => {
     let active = true;
@@ -344,8 +337,6 @@ export default function ArticleReaderScreen() {
   }
 
   const scriptColors = theme.scripts[article.script] ?? theme.scripts.ja;
-  const dominantLevel = distribution?.dominant ?? null;
-  const levelColors = getLevelBadgeColors(theme, dominantLevel);
 
   return (
     <View
@@ -398,14 +389,6 @@ export default function ArticleReaderScreen() {
               fg={scriptColors.fg}
               border={scriptColors.border}
             />
-            {dominantLevel ? (
-              <Badge
-                label={String(dominantLevel)}
-                bg={levelColors.bg}
-                fg={levelColors.fg}
-                border={levelColors.border}
-              />
-            ) : null}
             <Text style={[styles.dateText, { color: theme.textMuted }]}>
               {formatPublishedDate(article.published_at)}
             </Text>

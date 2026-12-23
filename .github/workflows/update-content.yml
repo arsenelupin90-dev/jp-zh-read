@@ -40,8 +40,8 @@ jobs:
 
       - name: Build/refresh offline dictionaries if missing
         run: |
-          if [ ! -f pipeline/cache/dictionaries/cedict.json ] || [ ! -f pipeline/cache/dictionaries/jmdict.json ]; then
-            python -c "from pipeline.src.dictionaries.builder import build_all_dictionaries; build_all_dictionaries()"
+          if [ ! -f pipeline/cache/dictionaries/cedict.json ] || [ ! -f pipeline/cache/dictionaries/jmdict.json ] || [ ! -f pipeline/cache/dictionaries/hsk30.json ] || [ ! -f pipeline/cache/dictionaries/jlpt.json ]; then
+            python -c "from pipeline.src.dictionaries.builder import build_all_dictionaries; print(build_all_dictionaries())"
           fi
 
       - name: Run daily news & dictionary pipeline

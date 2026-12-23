@@ -17,9 +17,7 @@ import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { LevelDistributionBar } from '../../src/ui/components/LevelDistributionBar';
 import {
-  computeArticleLevelDistribution,
   formatPublishedDate,
-  getLevelBadgeColors,
   getScriptLabel,
   NEWSPAPER_SOURCES,
   radius,
@@ -111,9 +109,6 @@ export default function ArticlesScreen() {
 
   const renderArticle = ({ item }: { item: Article }) => {
     const scriptColors = theme.scripts[item.script] ?? theme.scripts.ja;
-    const distribution = computeArticleLevelDistribution(item, theme);
-    const dominantLevel = distribution.dominant;
-    const levelColors = getLevelBadgeColors(theme, dominantLevel);
     const isRead = Boolean(item.is_read);
 
     return (
@@ -150,14 +145,6 @@ export default function ArticlesScreen() {
               fg={scriptColors.fg}
               border={scriptColors.border}
             />
-            {dominantLevel ? (
-              <Badge
-                label={String(dominantLevel)}
-                bg={levelColors.bg}
-                fg={levelColors.fg}
-                border={levelColors.border}
-              />
-            ) : null}
           </View>
           <View style={styles.metaRight}>
             <Text style={[styles.dateText, { color: theme.textMuted }]}>

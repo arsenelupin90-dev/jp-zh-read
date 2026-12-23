@@ -13,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from pipeline.src.dictionaries.builder import build_all_dictionaries
+from pipeline.src.dictionaries.builder import DICT_CACHE_DIR, build_all_dictionaries
 from pipeline.src.dictionaries.lookup import DictionaryLookup
 from pipeline.src.packager import Packager, build_demo_articles, write_pack_and_manifest
 from pipeline.src.scrapers.fetcher import NewsFetcher, load_sources_config
@@ -45,6 +45,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--build-dict",
         action="store_true",
         help="Download/refresh offline CC-CEDICT, JMdict, JLPT, and HSK 3.0 caches before running.",
+    )
+    parser.add_argument(
+        "--no-auto-dict",
+        action="store_true",
+        help="Skip automatically building missing offline dictionary caches (debug/offline fallback only).",
     )
     parser.add_argument(
         "--out",
@@ -85,10 +90,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     logger = logging.getLogger("run_pipeline")
 
-    if args.build_dict:
-        logger.info("Building offline dictionaries...")
+    required_dicts = ("cedict.json", "jmdict.json", "hsk30.json", "jlpt.json")
+    missing_dicts = [name for name in required_dicts if not (DICT_CACHE_DIR / name).exists()]
+
+    if args.build_dict or (missing_dicts and not args.no_auto_dict):
+        if missing_dicts and not args.build_dict:
+            logger.info("Missing offline dictionary caches (%s); auto-building...", ", ".join(missing_dicts))
+        else:
+            logger.info("Building offline dictionaries...")
         summary = build_all_dictionaries()
         print(json.dumps({"dict_build": summary}, ensure_ascii=False, indent=2))
+    elif missing_dicts:
+        logger.warning(
+            "Running with missing dictionary caches (%s) due to --no-auto-dict; level coverage will be limited.",
+            ", ".join(missing_dicts),
+        )
 
     all_sources = load_sources_config()
     if args.sources.strip():
@@ -126,6 +142,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     translator = TranslatorService(enabled=not args.no_translate)
     try:
         dict_lookup = DictionaryLookup()
+        print(
+            "\n=== Loaded Offline Dictionaries ===\n"
+            f"  cedict={len(dict_lookup._cedict)} jmdict={len(dict_lookup._jmdict)} "
+            f"hsk30={len(dict_lookup._hsk30)} jlpt={len(dict_lookup._jlpt)}"
+        )
         packager = Packager(dict_lookup=dict_lookup, translator=translator)
         pack = packager.build_pack(
             raw_articles=raw_articles,

@@ -37,7 +37,7 @@ export const LevelDistributionBar = React.memo(function LevelDistributionBar({
       {!compact && distribution.totalLeveled > 0 ? (
         <View style={styles.headerRow}>
           <Text style={[styles.headerLabel, { color: theme.textMuted }]}>
-            Phân bố từ vựng theo cấp độ ({distribution.totalLeveled} từ)
+            Phân bố từ vựng theo cấp độ ({distribution.totalLeveled} từ khác nhau)
           </Text>
         </View>
       ) : null}
