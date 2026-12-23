@@ -46,7 +46,7 @@ jobs:
 
       - name: Run daily news & dictionary pipeline
         run: |
-          python pipeline/run_pipeline.py --limit 3 --out docs/feed
+          python pipeline/run_pipeline.py --limit 5 --out docs/feed
 
       - name: Commit and push updated docs/feed
         run: |

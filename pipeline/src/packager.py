@@ -24,16 +24,54 @@ from pipeline.src.translator import TranslatorService
 logger = logging.getLogger(__name__)
 
 
+ZH_LEVEL_ORDER = ("HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "HSK7-9")
+JA_LEVEL_ORDER = ("N5", "N4", "N3", "N2", "N1")
+
+
 def sha1_of_url(url: str) -> str:
     return hashlib.sha1((url or "").encode("utf-8")).hexdigest()
 
 
-def compute_level_summary(counts: Counter) -> Dict[str, Any]:
+def compute_level_summary(
+    counts: Dict[str, int] | Counter,
+    language: Optional[str] = None,
+) -> Dict[str, Any]:
     if not counts:
-        return {"dominant": None, "counts": {}}
-    ordered = dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
-    dominant = next(iter(ordered))
-    return {"dominant": dominant, "counts": ordered}
+        return {"dominant": None, "total_leveled": 0, "counts": {}, "percentages": {}}
+
+    positive = {k: int(v) for k, v in counts.items() if v and int(v) > 0}
+    if not positive:
+        return {"dominant": None, "total_leveled": 0, "counts": {}, "percentages": {}}
+
+    if language == "ja" or any(k.startswith("N") for k in positive):
+        canonical = JA_LEVEL_ORDER
+    else:
+        canonical = ZH_LEVEL_ORDER
+
+    rank: Dict[str, int] = {lvl: idx for idx, lvl in enumerate(canonical)}
+    ordered_keys = [lvl for lvl in canonical if lvl in positive]
+    extra_keys = sorted(k for k in positive if k not in rank)
+    for idx, k in enumerate(extra_keys, start=len(canonical)):
+        rank[k] = idx
+    ordered_keys.extend(extra_keys)
+
+    ordered_counts = {lvl: positive[lvl] for lvl in ordered_keys}
+    total_leveled = sum(ordered_counts.values())
+    percentages = {
+        lvl: round((cnt / total_leveled) * 100.0, 1)
+        for lvl, cnt in ordered_counts.items()
+    }
+    # Highest percentage wins; tie-breaker favors higher/harder level (larger rank index)
+    dominant = max(
+        ordered_keys,
+        key=lambda lvl: (percentages[lvl], ordered_counts[lvl], rank[lvl]),
+    )
+    return {
+        "dominant": dominant,
+        "total_leveled": total_leveled,
+        "counts": ordered_counts,
+        "percentages": percentages,
+    }
 
 
 def build_demo_articles() -> List[RawArticle]:
@@ -99,7 +137,7 @@ class Packager:
 
     def process_article(self, raw: RawArticle, vocab: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         """Run NLP, dictionary lookup, Hán-Việt, and Vietnamese translation on one article."""
-        level_counts: Counter = Counter()
+        seen_vocab_levels: Dict[str, str] = {}
         lang_src = raw.script  # "ja" | "zh-Hans" | "zh-Hant"
 
         # Split all paragraphs into sentences first so we can batch-translate cleanly
@@ -148,8 +186,8 @@ class Packager:
                             )
                         entry = vocab[vid]
                         lvl = entry.get("level")
-                        if lvl:
-                            level_counts[lvl] += 1
+                        if lvl and vid not in seen_vocab_levels:
+                            seen_vocab_levels[vid] = lvl
                         tokens_out.append({
                             "s": tok.surface,
                             "l": tok.lemma,
@@ -182,8 +220,8 @@ class Packager:
                             )
                         entry = vocab[vid]
                         lvl = entry.get("level")
-                        if lvl:
-                            level_counts[lvl] += 1
+                        if lvl and vid not in seen_vocab_levels:
+                            seen_vocab_levels[vid] = lvl
                         tokens_out.append({
                             "s": tok.surface,
                             "l": tok.simplified,
@@ -217,7 +255,10 @@ class Packager:
             "published_at": raw.published_at,
             "title": raw.title,
             "title_vi": title_vi,
-            "level_summary": compute_level_summary(level_counts),
+            "level_summary": compute_level_summary(
+                Counter(seen_vocab_levels.values()),
+                language=raw.language,
+            ),
             "paragraphs": paragraphs_out,
         }
 
@@ -225,7 +266,7 @@ class Packager:
         self,
         raw_articles: List[RawArticle],
         pack_date: Optional[str] = None,
-        backfill_vocab_limit: int = 80,
+        backfill_vocab_limit: int = 300,
     ) -> Dict[str, Any]:
         now = datetime.now(timezone.utc)
         date_str = pack_date or now.strftime("%Y-%m-%d")

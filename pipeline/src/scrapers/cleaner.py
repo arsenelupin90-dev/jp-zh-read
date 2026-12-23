@@ -43,6 +43,9 @@ NOISE_LINE_PATTERNS = [
     re.compile(r"(?:互联网新闻信息服务许可证|增值电信业务经营许可证|网络文化经营许可证|信息网络传播视听节目许可证|出版物经营许可证|广播电视节目制作经营许可证)"),
     re.compile(r"^(?:Android版|iOS版|iPhone版|iPad版|HarmonyOS版|鸿蒙版|Windows版|Mac版|客户端下载|下载客户端|扫码下载)$", re.IGNORECASE),
     re.compile(r"^(?:举报电话|违法和不良信息举报|不良信息举报|联系我们|关于我们|加入我们|广告服务|隐私政策|用户协议|网站声明)"),
+    # Japanese sitewide maintenance / login suspension banners (e.g. Sankei)
+    re.compile(r"メンテナンスのため、?会員のログイン機能を一時停止"),
+    re.compile(r"^(?:【お知らせ】.*メンテナンス|システムメンテナンスのお知らせ)"),
 ]
 
 # Universal paywall / truncation markers across JA & ZH news sites
@@ -151,11 +154,11 @@ def detect_paywall_or_truncation(
     check_text = joined_paras
     if raw_html:
         soup = make_soup(raw_html)
-        for tag in soup.find_all(("script", "style", "noscript")):
+        for tag in soup.find_all(("script", "style", "noscript", "nav", "header", "footer", "aside")):
             tag.decompose()
         visible_text = soup.get_text(" ", strip=True)
-        # Only inspect marker strings within visible page text / extracted paragraphs
-        # (avoid false positives from unrelated JSON config blobs inside <script>)
+        # Only inspect marker strings within visible article/body text / extracted paragraphs
+        # (avoid false positives from unrelated JSON config blobs or sitewide nav menu links like "会員限定記事")
         check_text = f"{joined_paras}\n{visible_text[:8000]}"
 
     markers = list(DEFAULT_PAYWALL_MARKERS) + list(extra_markers or ())
@@ -246,7 +249,10 @@ def extract_clean_article(
         cand = normalize_text(cand)
         if cand:
             # Strip trailing site suffix like " - 朝日新聞デジタル" / "：朝日新聞" / " | 联合早报"
-            cand = re.split(r"\s*[|\-–—｜：:]\s*(?:朝日新聞|毎日新聞|澎湃新闻|南方周末|联合早报|联合报|聯合新聞網|UDN)", cand)[0].strip()
+            cand = re.split(
+                r"\s*[|\-–—｜：:]\s*(?:朝日新聞|毎日新聞|時事通信|時事ドットコム|産経新聞|産経ニュース|澎湃新闻|南方周末|联合早报|联合报|聯合新聞網|UDN)",
+                cand,
+            )[0].strip()
             title = cand
             break
 

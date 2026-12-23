@@ -2,10 +2,16 @@
 import gzip
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
-from pipeline.src.models import validate_content_pack, validate_manifest
-from pipeline.src.packager import Packager, build_demo_articles, write_pack_and_manifest
+from pipeline.src.models import RawArticle, validate_content_pack, validate_manifest
+from pipeline.src.packager import (
+    Packager,
+    build_demo_articles,
+    compute_level_summary,
+    write_pack_and_manifest,
+)
 from pipeline.src.translator import TranslatorService
 
 
@@ -72,3 +78,75 @@ def test_packager_schema_and_gzip_roundtrip(tmp_path: Path):
     tr2 = TranslatorService(cache_path=cache_db, enabled=False)
     assert tr2.translate("人工智能推动企业创新与经济稳定增长", src_lang="zh-Hans") == "AI thúc đẩy đổi mới doanh nghiệp"
     tr2.close()
+
+
+def test_compute_level_summary_canonical_order_percentages_and_tiebreak():
+    # Chinese canonical ordering + percentages rounded to 1 decimal
+    zh_summary = compute_level_summary(
+        Counter({"HSK7-9": 52, "HSK3": 81, "HSK1": 55, "HSK6": 30, "HSK2": 65, "HSK5": 31, "HSK4": 38}),
+        language="zh",
+    )
+    assert list(zh_summary["counts"].keys()) == ["HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "HSK7-9"]
+    assert list(zh_summary["percentages"].keys()) == ["HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "HSK7-9"]
+    assert zh_summary["total_leveled"] == 352
+    assert zh_summary["dominant"] == "HSK3"
+    assert zh_summary["percentages"]["HSK1"] == 15.6
+    assert zh_summary["percentages"]["HSK3"] == 23.0
+    assert zh_summary["percentages"]["HSK7-9"] == 14.8
+
+    # Tie-breaker favors higher/harder level (N2 over N3; HSK7-9 over HSK2)
+    ja_tie = compute_level_summary(Counter({"N5": 1, "N3": 4, "N2": 4}), language="ja")
+    assert list(ja_tie["counts"].keys()) == ["N5", "N3", "N2"]
+    assert ja_tie["dominant"] == "N2"
+    assert ja_tie["total_leveled"] == 9
+    assert ja_tie["percentages"] == {"N5": 11.1, "N3": 44.4, "N2": 44.4}
+
+    zh_tie = compute_level_summary(Counter({"HSK2": 5, "HSK7-9": 5}), language="zh")
+    assert zh_tie["dominant"] == "HSK7-9"
+    assert zh_tie["percentages"] == {"HSK2": 50.0, "HSK7-9": 50.0}
+
+    # Empty counts
+    assert compute_level_summary(Counter(), language="ja") == {
+        "dominant": None,
+        "total_leveled": 0,
+        "counts": {},
+        "percentages": {},
+    }
+
+
+def test_level_summary_deduplicates_by_unique_vid():
+    # Repeat "的" (HSK1) many times alongside distinct HSK3 words
+    raw = RawArticle(
+        source_id="thepaper",
+        source_name="澎湃新闻",
+        language="zh",
+        script="zh-Hans",
+        url="https://www.thepaper.cn/demo/dedup-test",
+        published_at="2026-12-23T00:00:00Z",
+        title="经济的稳定发展",
+        paragraphs=[
+            "的的的的的的的的的的。经济的发展和企业的投资以及环境的变化。"
+        ],
+    )
+    packager = Packager(translator=None)
+    pack = packager.build_pack([raw], pack_date="2026-12-23", backfill_vocab_limit=0)
+    validate_content_pack(pack)
+    art = pack["articles"][0]
+    ls = art["level_summary"]
+    assert ls["total_leveled"] == sum(ls["counts"].values())
+    # Count unique leveled vids from tokens and verify exact match
+    unique_vids = {}
+    for para in art["paragraphs"]:
+        for sent in para["sentences"]:
+            for tok in sent["tokens"]:
+                if tok["vid"] and tok["lvl"]:
+                    unique_vids[tok["vid"]] = tok["lvl"]
+    expected = Counter(unique_vids.values())
+    assert ls["counts"] == dict(
+        sorted(
+            expected.items(),
+            key=lambda kv: ["HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "HSK7-9"].index(kv[0]),
+        )
+    )
+    assert ls["total_leveled"] == len(unique_vids)
+    assert ls["dominant"] != "HSK1" or expected["HSK1"] == max(expected.values())

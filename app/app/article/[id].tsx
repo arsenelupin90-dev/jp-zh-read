@@ -23,16 +23,15 @@ import {
 import { useApp } from '../../src/ui/context/AppContext';
 import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
+import { LevelDistributionBar } from '../../src/ui/components/LevelDistributionBar';
 import { RubyToken } from '../../src/ui/components/RubyToken';
-import {
-  ReaderControlsBar,
-  TTSPlayerBar,
-} from '../../src/ui/components/ReaderControlsBar';
+import { TTSPlayerBar } from '../../src/ui/components/ReaderControlsBar';
 import {
   WordPopupContext,
   WordPopupModal,
 } from '../../src/ui/components/WordPopupModal';
 import {
+  computeArticleLevelDistribution,
   formatPublishedDate,
   getLevelBadgeColors,
   getScriptLabel,
@@ -41,7 +40,7 @@ import {
   typography,
 } from '../../src/ui/theme';
 
-const FONT_SIZES = [18, 20, 22, 24] as const;
+const DEFAULT_FONT_SIZE = 20;
 
 interface FlattenedSentence {
   globalIndex: number;
@@ -55,7 +54,6 @@ export default function ArticleReaderScreen() {
     repo,
     theme,
     settings,
-    wordStatuses,
     setWordStatus,
     bumpDataVersion,
   } = useApp();
@@ -65,15 +63,13 @@ export default function ArticleReaderScreen() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Reader display controls (initialized from user defaults)
-  const [showRuby, setShowRuby] = useState(settings.showFuriganaPinyin);
-  const [highlightMode, setHighlightMode] = useState<HighlightMode>(
-    settings.highlightMode
-  );
-  const [showAllTranslations, setShowAllTranslations] = useState(
-    settings.showTranslations
-  );
-  const [fontSizeIdx, setFontSizeIdx] = useState(1); // 20px default
+  // Reader display defaults from Settings
+  const showRuby = settings.showFuriganaPinyin;
+  const highlightMode: HighlightMode =
+    settings.highlightMode === 'off' ? 'off' : 'level';
+  const showAllTranslations = settings.showTranslations;
+  const currentFontSize = DEFAULT_FONT_SIZE;
+
   // Per-paragraph & per-sentence manual overrides
   const [expandedParagraphs, setExpandedParagraphs] = useState<
     Record<number, boolean>
@@ -124,6 +120,11 @@ export default function ArticleReaderScreen() {
     }
     return map;
   }, [flattened]);
+
+  const distribution = useMemo(
+    () => (article ? computeArticleLevelDistribution(article, theme) : null),
+    [article, theme]
+  );
 
   useEffect(() => {
     let active = true;
@@ -201,13 +202,6 @@ export default function ArticleReaderScreen() {
       ...prev,
       [globalIdx]: !prev[globalIdx],
     }));
-  };
-
-  const handleToggleGlobalTranslations = () => {
-    const next = !showAllTranslations;
-    setShowAllTranslations(next);
-    setExpandedParagraphs({});
-    setExpandedSentences({});
   };
 
   const handleTapToken = useCallback(
@@ -299,6 +293,17 @@ export default function ArticleReaderScreen() {
     player.jumpTo(globalIdx, true);
   };
 
+  const handleToggleRead = async () => {
+    if (!repo || !article) return;
+    const nextRead = !article.is_read;
+    const readAt = nextRead ? Date.now() : null;
+    setArticle((prev) =>
+      prev ? { ...prev, is_read: nextRead, read_at: readAt } : prev
+    );
+    await repo.setArticleRead(article.id, nextRead);
+    bumpDataVersion();
+  };
+
   if (loading) {
     return (
       <View
@@ -339,9 +344,8 @@ export default function ArticleReaderScreen() {
   }
 
   const scriptColors = theme.scripts[article.script] ?? theme.scripts.ja;
-  const dominantLevel = article.level_summary?.dominant ?? null;
+  const dominantLevel = distribution?.dominant ?? null;
   const levelColors = getLevelBadgeColors(theme, dominantLevel);
-  const currentFontSize = FONT_SIZES[fontSizeIdx];
 
   return (
     <View
@@ -350,23 +354,28 @@ export default function ArticleReaderScreen() {
       <JsStack.Screen
         options={{
           title: article.source_name,
+          headerRight: () => (
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => void handleToggleRead()}
+              hitSlop={8}
+              style={{ marginRight: 4 }}
+              accessibilityLabel={
+                article.is_read ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'
+              }
+            >
+              <Ionicons
+                name={
+                  article.is_read
+                    ? 'checkmark-circle'
+                    : 'checkmark-circle-outline'
+                }
+                size={24}
+                color={article.is_read ? theme.success : theme.textMuted}
+              />
+            </TouchableOpacity>
+          ),
         }}
-      />
-
-      {/* Top Reader Controls */}
-      <ReaderControlsBar
-        theme={theme}
-        showRuby={showRuby}
-        highlightMode={highlightMode}
-        showTranslations={showAllTranslations}
-        fontSize={currentFontSize}
-        language={article.language}
-        onToggleRuby={() => setShowRuby((v) => !v)}
-        onChangeHighlight={setHighlightMode}
-        onToggleTranslations={handleToggleGlobalTranslations}
-        onCycleFontSize={() =>
-          setFontSizeIdx((idx) => (idx + 1) % FONT_SIZES.length)
-        }
       />
 
       {/* Article Body */}
@@ -410,6 +419,8 @@ export default function ArticleReaderScreen() {
               {article.title_vi}
             </Text>
           ) : null}
+
+          <LevelDistributionBar article={article} theme={theme} />
 
           <Text style={[styles.tipText, { color: theme.textMuted }]}>
             Chạm vào từ bất kỳ để tra nghĩa, Hán-Việt & lưu Flashcard.
@@ -457,9 +468,6 @@ export default function ArticleReaderScreen() {
                         <View style={styles.tokensFlow}>
                           {sent.tokens.map((tok, tIdx) => {
                             const tokenKey = `${para.index}:${sent.index}:${tIdx}`;
-                            const status = tok.vid
-                              ? wordStatuses[tok.vid] ?? 'new'
-                              : 'new';
                             return (
                               <RubyToken
                                 key={tokenKey}
@@ -467,7 +475,6 @@ export default function ArticleReaderScreen() {
                                 theme={theme}
                                 showRuby={showRuby}
                                 highlightMode={highlightMode}
-                                status={status}
                                 selected={selectedTokenKey === tokenKey}
                                 fontSize={currentFontSize}
                                 onPress={(t) =>
@@ -608,6 +615,41 @@ export default function ArticleReaderScreen() {
             );
           })}
         </View>
+
+        {/* Bottom mark-as-read button */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => void handleToggleRead()}
+          style={[
+            styles.markReadBtn,
+            {
+              backgroundColor: article.is_read
+                ? theme.successBg
+                : theme.surfaceAlt,
+              borderColor: article.is_read
+                ? theme.success + '66'
+                : theme.border,
+            },
+          ]}
+        >
+          <Ionicons
+            name={
+              article.is_read ? 'checkmark-circle' : 'checkmark-circle-outline'
+            }
+            size={20}
+            color={article.is_read ? theme.success : theme.textSecondary}
+          />
+          <Text
+            style={[
+              styles.markReadText,
+              {
+                color: article.is_read ? theme.success : theme.text,
+              },
+            ]}
+          >
+            {article.is_read ? 'Đã đọc bài này' : 'Đánh dấu đã đọc'}
+          </Text>
+        </TouchableOpacity>
       </ScrollView>
 
       {/* Bottom Offline TTS Player */}
@@ -631,15 +673,11 @@ export default function ArticleReaderScreen() {
         theme={theme}
         ttsRate={ttsState.rate}
         showHanViet={settings.showHanViet}
-        wordStatus={
-          popupCtx?.vocabId ? wordStatuses[popupCtx.vocabId] ?? 'new' : 'new'
-        }
         decks={decks}
         onClose={() => {
           setPopupCtx(null);
           setSelectedTokenKey(null);
         }}
-        onChangeStatus={(vocabId, st) => void setWordStatus(vocabId, st)}
         onAddToDeck={handleAddToDeck}
         hasCardInDeck={
           repo
@@ -758,5 +796,19 @@ const styles = StyleSheet.create({
   },
   paraTranslation: {
     ...typography.readerTranslation,
+  },
+  markReadBtn: {
+    marginTop: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  markReadText: {
+    fontSize: 14.5,
+    fontWeight: '700',
   },
 });

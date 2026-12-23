@@ -6,7 +6,7 @@ export const DEFAULT_DECK_IDS = {
 } as const;
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  feedUrl: '',
+  feedUrl: 'https://raw.githubusercontent.com/arsenelupin90-dev/jp-zh-read/main/docs/feed/manifest.json',
   autoSync: true,
   defaultTtsRate: 0.9,
   showFuriganaPinyin: true,
@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS articles (
   title_vi TEXT NOT NULL,
   level_summary_json TEXT NOT NULL,
   paragraphs_json TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  read_at INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_articles_language ON articles(language);

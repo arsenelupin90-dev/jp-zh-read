@@ -7,6 +7,8 @@ export type ScriptType = 'ja' | 'zh-Hans' | 'zh-Hant';
 export type SourceId =
   | 'asahi'
   | 'mainichi'
+  | 'jiji'
+  | 'sankei'
   | 'thepaper'
   | 'infzm'
   | 'zaobao'
@@ -41,7 +43,9 @@ export interface Manifest {
 
 export interface LevelSummary {
   dominant: VocabLevel | string | null;
+  total_leveled?: number;
   counts: Record<string, number>;
+  percentages?: Record<string, number>;
 }
 
 export interface Token {
@@ -85,6 +89,9 @@ export interface Article {
   title_vi: string;
   level_summary: LevelSummary;
   paragraphs: Paragraph[];
+  /** Local-only offline reading progress flags */
+  is_read?: boolean;
+  read_at?: number | null;
 }
 
 export interface VocabEntry {
@@ -140,6 +147,24 @@ export const NEWSPAPER_SOURCES: NewspaperSourceInfo[] = [
     script: 'ja',
     labelVi: 'Nhật Bản',
     url: 'https://mainichi.jp',
+  },
+  {
+    id: 'jiji',
+    name: '時事通信',
+    shortName: 'Jiji',
+    language: 'ja',
+    script: 'ja',
+    labelVi: 'Nhật Bản',
+    url: 'https://www.jiji.com',
+  },
+  {
+    id: 'sankei',
+    name: '産経新聞',
+    shortName: 'Sankei',
+    language: 'ja',
+    script: 'ja',
+    labelVi: 'Nhật Bản',
+    url: 'https://www.sankei.com',
   },
   {
     id: 'thepaper',

@@ -21,8 +21,6 @@ import type {
 import { speakWord } from '../../core';
 import {
   getLevelBadgeColors,
-  getStatusBadgeColors,
-  getStatusLabel,
   radius,
   spacing,
   ThemeColors,
@@ -48,15 +46,13 @@ interface WordPopupModalProps {
   theme: ThemeColors;
   ttsRate: number;
   showHanViet: boolean;
-  wordStatus: WordStatus;
+  wordStatus?: WordStatus;
   decks: Deck[];
   onClose: () => void;
-  onChangeStatus: (vocabId: string, status: WordStatus) => Promise<void> | void;
+  onChangeStatus?: (vocabId: string, status: WordStatus) => Promise<void> | void;
   onAddToDeck: (deckId: string, ctx: WordPopupContext) => Promise<boolean>;
   hasCardInDeck?: (deckId: string, vocabId: string) => Promise<boolean>;
 }
-
-const STATUS_OPTIONS: WordStatus[] = ['new', 'learning', 'known'];
 
 export function WordPopupModal({
   visible,
@@ -64,10 +60,8 @@ export function WordPopupModal({
   theme,
   ttsRate,
   showHanViet,
-  wordStatus,
   decks,
   onClose,
-  onChangeStatus,
   onAddToDeck,
   hasCardInDeck,
 }: WordPopupModalProps) {
@@ -343,44 +337,6 @@ export function WordPopupModal({
               </View>
             ) : null}
 
-            {/* Word status toggle */}
-            {effectiveVocabId ? (
-              <View style={styles.section}>
-                <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>
-                  TRẠNG THÁI HỌC
-                </Text>
-                <View style={styles.statusRow}>
-                  {STATUS_OPTIONS.map((st) => {
-                    const active = wordStatus === st;
-                    const colors = getStatusBadgeColors(theme, st);
-                    return (
-                      <TouchableOpacity
-                        key={st}
-                        activeOpacity={0.75}
-                        onPress={() => onChangeStatus(effectiveVocabId, st)}
-                        style={[
-                          styles.statusBtn,
-                          {
-                            backgroundColor: active ? colors.bg : theme.surfaceAlt,
-                            borderColor: active ? colors.fg : theme.borderSubtle,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.statusBtnText,
-                            { color: active ? colors.fg : theme.textSecondary },
-                          ]}
-                        >
-                          {getStatusLabel(st)}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-            ) : null}
-
             {/* Feedback banner */}
             {addedFeedback ? (
               <View style={[styles.feedbackBar, { backgroundColor: theme.successBg }]}>
@@ -626,22 +582,6 @@ const styles = StyleSheet.create({
   exampleVi: {
     fontSize: 13.5,
     lineHeight: 20,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  statusBtn: {
-    flex: 1,
-    paddingVertical: spacing.sm + 1,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statusBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
   },
   feedbackBar: {
     flexDirection: 'row',

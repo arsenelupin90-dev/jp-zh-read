@@ -175,3 +175,121 @@ def test_detect_infzm_unauth_paywall_and_mid_sentence_cutoff():
     assert skip2 is not None
     assert "truncated mid-sentence" in skip2
 
+
+def test_strip_sankei_maintenance_banner_and_title_suffix():
+    html = """
+    <html>
+      <head><title>日本政府がデジタル経済の新方針を決定 - 産経ニュース</title></head>
+      <body>
+        <article>
+          <div class="article-body">
+            <h1>日本政府がデジタル経済の新方針を決定</h1>
+            <p>メンテナンスのため、会員のログイン機能を一時停止しています。ご不便をおかけします。</p>
+            <p>日本政府は２３日、東京で開かれた会議で、国内企業のデジタル投資を促進するための新しい支援策を正式に決定した。</p>
+            <p>関係者によると、来年度以降に研究開発への補助金を拡大し、国際競争力の強化と地方経済の活性化を図る方針だという。</p>
+            <div class="related-news"><p>あわせて読みたい：関連経済記事</p></div>
+          </div>
+        </article>
+      </body>
+    </html>
+    """
+    title, paras, skip = extract_clean_article(
+        html=html,
+        content_selectors=["div.article-body", "article"],
+        title_selectors=["h1", "meta[property='og:title']"],
+        language="ja",
+        min_chars=80,
+        min_paragraphs=2,
+    )
+    assert skip is None
+    assert title == "日本政府がデジタル経済の新方針を決定"
+    assert len(paras) == 2
+    joined = "\n".join(paras)
+    assert "メンテナンスのため" not in joined
+    assert "ログイン機能を一時停止" not in joined
+    assert "あわせて読みたい" not in joined
+    assert "デジタル投資" in paras[0]
+
+
+def test_sankei_nav_link_member_marker_does_not_false_positive():
+    html = """
+    <html>
+      <body>
+        <header><nav><ul><li class="nav-link"><a href="/premium">会員限定記事</a></li></ul></nav></header>
+        <article>
+          <div class="article-body">
+            <h1>国内企業の海外投資が過去最高を記録</h1>
+            <p>メンテナンスのため、会員のログイン機能を一時停止しています。</p>
+            <p>財務省が２３日発表した統計によると、今年度の国内企業による海外直接投資は過去最高水準に達したことが明らかになった。</p>
+            <p>円安の影響に加えて、成長市場での事業拡大を狙う動きが強まっており、来年度も高水準の投資が続く見通しだという。</p>
+          </div>
+        </article>
+        <footer><nav><a href="/premium">会員限定記事</a></nav></footer>
+      </body>
+    </html>
+    """
+    title, paras, skip = extract_clean_article(
+        html=html,
+        content_selectors=["div.article-body", "article"],
+        title_selectors=["h1"],
+        language="ja",
+        min_chars=80,
+        min_paragraphs=2,
+    )
+    assert skip is None
+    assert title == "国内企業の海外投資が過去最高を記録"
+    assert len(paras) == 2
+    assert "メンテナンス" not in "\n".join(paras)
+
+    # Confirm an actual in-article 会員限定記事 paywall notice is STILL blocked
+    paid_html = """
+    <html><body>
+      <article>
+        <div class="article-body">
+          <h1>深層分析レポート</h1>
+          <p>ここからは会員限定記事です。有料会員登録して続きをお読みください。</p>
+          <p>国内経済の構造転換と国際金融市場の動向について専門家が詳しく解説しています。</p>
+        </div>
+      </article>
+    </body></html>
+    """
+    _, _, paid_skip = extract_clean_article(paid_html, language="ja", min_chars=40, min_paragraphs=1)
+    assert paid_skip is not None
+    assert "paywall" in paid_skip
+
+
+def test_clean_jiji_article_and_title_suffix():
+    html = """
+    <html>
+      <head><title>物価高対策の補正予算案が成立 - 時事ドットコム</title></head>
+      <body>
+        <main>
+          <div class="ArticleText">
+            <h1 class="article-title">物価高対策の補正予算案が成立</h1>
+            <div class="AdBox"><p>広告コンテンツ</p></div>
+            <p>参院本会議は２３日、物価高騰への緊急対策を盛り込んだ補正予算案を与党などの賛成多数で可決、成立させた。</p>
+            <p>政府は速やかに自治体向けの交付金配分やエネルギー負担軽減措置を実施し、家計と中小企業の支援を急ぐ構えだ。</p>
+            <div class="ArticleRelation"><p>関連記事：経済対策の要点まとめ</p></div>
+          </div>
+        </main>
+        <footer><p>時事通信社 Copyright</p></footer>
+      </body>
+    </html>
+    """
+    title, paras, skip = extract_clean_article(
+        html=html,
+        content_selectors=["div.ArticleText", "div#article-text", "article"],
+        title_selectors=["h1.article-title", "h1"],
+        remove_selectors=["div.ArticleRelation", "div.AdBox"],
+        language="ja",
+        min_chars=80,
+        min_paragraphs=2,
+    )
+    assert skip is None
+    assert title == "物価高対策の補正予算案が成立"
+    assert len(paras) == 2
+    joined = "\n".join(paras)
+    assert "広告コンテンツ" not in joined
+    assert "関連記事" not in joined
+    assert "補正予算案" in paras[0]
+

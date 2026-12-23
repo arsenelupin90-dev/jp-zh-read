@@ -1,4 +1,4 @@
-"""0-AI-quota automatic translator using deep-translator (GoogleTranslator free) + SQLite cache."""
+"""0-AI-quota automatic translator with Google gtx primary, fallbacks, and SQLite cache."""
 from __future__ import annotations
 
 import logging
@@ -6,11 +6,18 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set, Tuple
+
+import requests
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_CACHE_DB = Path(__file__).resolve().parents[1] / "cache" / "trans_cache.sqlite"
+GTX_ENDPOINT = "https://translate.googleapis.com/translate_a/single"
+MYMEMORY_ENDPOINT = "https://api.mymemory.translated.net/get"
+DEFAULT_BACKENDS = ("gtx", "deep_translator", "mymemory")
+BATCH_MAX_CHARS = 900
+RATE_LIMIT_KEYWORDS = ("too many requests", "429", "sorry", "captcha", "quota", "limit exceeded")
 
 
 class TranslatorService:
@@ -22,17 +29,35 @@ class TranslatorService:
         enabled: bool = True,
         target_lang: str = "vi",
         max_retries: int = 1,
-        request_delay: float = 0.35,
+        request_delay: float = 0.2,
+        timeout: int = 12,
+        backends: Tuple[str, ...] = DEFAULT_BACKENDS,
     ) -> None:
         self.cache_path = cache_path or DEFAULT_CACHE_DB
         self.enabled = enabled
         self.target_lang = target_lang
         self.max_retries = max_retries
         self.request_delay = request_delay
-        self._rate_limited = False
+        self.timeout = timeout
+        self.backends = tuple(backends)
+        self._rate_limited_backends: Set[str] = set()
         self._conn: Optional[sqlite3.Connection] = None
         self._translators: Dict[str, object] = {}
+        self._session = requests.Session()
+        self._session.headers.update(
+            {
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0.0.0 Safari/537.36"
+                )
+            }
+        )
         self._init_db()
+
+    @property
+    def _all_backends_limited(self) -> bool:
+        return bool(self.backends) and all(b in self._rate_limited_backends for b in self.backends)
 
     def _init_db(self) -> None:
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -55,6 +80,10 @@ class TranslatorService:
         if self._conn is not None:
             self._conn.close()
             self._conn = None
+        try:
+            self._session.close()
+        except Exception:
+            pass
 
     def _cache_get(self, src_lang: str, src_text: str) -> Optional[str]:
         if self._conn is None:
@@ -92,12 +121,132 @@ class TranslatorService:
             return "en"
         return "auto"
 
-    def _get_translator(self, src_lang: str):
+    @staticmethod
+    def _is_rate_limit_error(msg: str) -> bool:
+        low = (msg or "").lower()
+        return any(k in low for k in RATE_LIMIT_KEYWORDS)
+
+    def _get_deep_translator(self, src_lang: str):
         if src_lang not in self._translators:
             from deep_translator import GoogleTranslator  # type: ignore
 
             self._translators[src_lang] = GoogleTranslator(source=src_lang, target=self.target_lang)
         return self._translators[src_lang]
+
+    def _call_gtx(self, text: str, norm_src: str) -> Optional[str]:
+        """Call Google translate_a/single?client=gtx directly (primary free backend)."""
+        params = {
+            "client": "gtx",
+            "sl": norm_src,
+            "tl": self.target_lang,
+            "dt": "t",
+            "q": text,
+        }
+        resp = self._session.get(GTX_ENDPOINT, params=params, timeout=self.timeout)
+        if resp.status_code in (403, 429, 503):
+            self._rate_limited_backends.add("gtx")
+            logger.warning(
+                "Backend 'gtx' rate-limited (HTTP %s, %s -> %s); switching to fallback backends.",
+                resp.status_code,
+                norm_src,
+                self.target_lang,
+            )
+            return None
+        resp.raise_for_status()
+        data = resp.json()
+        if not isinstance(data, list) or not data or not isinstance(data[0], list):
+            return None
+        translated = "".join(seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0])
+        return translated.strip() or None
+
+    def _call_deep_translator(self, text: str, norm_src: str) -> Optional[str]:
+        """Call deep-translator GoogleTranslator as secondary fallback."""
+        translator = self._get_deep_translator(norm_src)
+        res = translator.translate(text)
+        if res and isinstance(res, str):
+            return res.strip() or None
+        return None
+
+    def _call_mymemory(self, text: str, norm_src: str) -> Optional[str]:
+        """Call free MyMemory API as tertiary fallback."""
+        if norm_src == "auto":
+            return None
+        # MyMemory enforces a strict GET query limit (~500 bytes UTF-8)
+        if len(text.encode("utf-8")) > 480:
+            return None
+        params = {
+            "q": text,
+            "langpair": f"{norm_src}|{self.target_lang}",
+        }
+        resp = self._session.get(MYMEMORY_ENDPOINT, params=params, timeout=self.timeout)
+        if resp.status_code in (403, 429, 503):
+            self._rate_limited_backends.add("mymemory")
+            logger.warning(
+                "Backend 'mymemory' rate-limited (HTTP %s, %s -> %s).",
+                resp.status_code,
+                norm_src,
+                self.target_lang,
+            )
+            return None
+        resp.raise_for_status()
+        data = resp.json()
+        if data.get("quotaFinished") or str(data.get("responseStatus")) == "429":
+            self._rate_limited_backends.add("mymemory")
+            logger.warning("Backend 'mymemory' quota exhausted (%s -> %s).", norm_src, self.target_lang)
+            return None
+        tr_text = ((data.get("responseData") or {}).get("translatedText") or "").strip()
+        if not tr_text or "MYMEMORY WARNING" in tr_text.upper():
+            if "MYMEMORY WARNING" in tr_text.upper():
+                self._rate_limited_backends.add("mymemory")
+            return None
+        return tr_text
+
+    def _call_backend(self, backend: str, text: str, norm_src: str) -> Optional[str]:
+        if backend == "gtx":
+            return self._call_gtx(text, norm_src)
+        if backend == "deep_translator":
+            return self._call_deep_translator(text, norm_src)
+        if backend == "mymemory":
+            return self._call_mymemory(text, norm_src)
+        raise ValueError(f"Unknown translation backend: {backend}")
+
+    def _translate_live(self, text: str, norm_src: str) -> str:
+        """Attempt live translation across configured backends with per-backend rate-limit tracking."""
+        for backend in self.backends:
+            if backend in self._rate_limited_backends:
+                continue
+            for attempt in range(self.max_retries + 1):
+                try:
+                    if self.request_delay > 0:
+                        time.sleep(self.request_delay)
+                    res = self._call_backend(backend, text, norm_src)
+                    if res:
+                        return res
+                    # Backend returned empty/None (possibly just marked rate-limited or unsupported input)
+                    break
+                except Exception as exc:
+                    msg = str(exc)
+                    if self._is_rate_limit_error(msg):
+                        self._rate_limited_backends.add(backend)
+                        logger.warning(
+                            "Backend '%s' rate-limited/blocked (%s -> %s): %s; trying next backend.",
+                            backend,
+                            norm_src,
+                            self.target_lang,
+                            msg,
+                        )
+                        break
+                    if attempt >= self.max_retries:
+                        logger.warning(
+                            "Backend '%s' failed (%s -> %s): %s; trying next backend.",
+                            backend,
+                            norm_src,
+                            self.target_lang,
+                            exc,
+                        )
+                        break
+                    time.sleep(0.4 * (attempt + 1))
+        return ""
 
     def translate(self, text: str, src_lang: str = "auto") -> str:
         """Translate a single string to Vietnamese, returning cached value or '' if disabled/failed."""
@@ -110,45 +259,30 @@ class TranslatorService:
         if cached is not None:
             return cached
 
-        if not self.enabled or self._rate_limited:
+        if not self.enabled or self._all_backends_limited:
             return ""
 
-        # GoogleTranslator GET URL limit: keep requests well under ~1500 chars
-        if len(cleaned) > 1200:
-            chunks = [cleaned[i: i + 1000] for i in range(0, len(cleaned), 1000)]
+        # Keep individual GET requests safely bounded
+        if len(cleaned) > 1000:
+            chunks = [cleaned[i : i + 850] for i in range(0, len(cleaned), 850)]
             translated_chunks = [self.translate(c, src_lang=norm_src) for c in chunks]
-            return " ".join(c for c in translated_chunks if c).strip()
+            joined = " ".join(c for c in translated_chunks if c).strip()
+            if joined and all(translated_chunks):
+                self._cache_put(norm_src, cleaned, joined)
+            return joined
 
-        for attempt in range(self.max_retries + 1):
-            try:
-                if self.request_delay > 0:
-                    time.sleep(self.request_delay)
-                translator = self._get_translator(norm_src)
-                res = translator.translate(cleaned)
-                if res and isinstance(res, str):
-                    res_clean = res.strip()
-                    self._cache_put(norm_src, cleaned, res_clean)
-                    return res_clean
-            except Exception as exc:
-                msg = str(exc).lower()
-                # Trip circuit breaker immediately on rate-limit / anti-bot responses
-                if any(k in msg for k in ("too many requests", "429", "sorry", "captcha")):
-                    self._rate_limited = True
-                    logger.warning(
-                        "Translation provider rate-limited/blocked (%s -> %s); "
-                        "pausing live translation calls for the remainder of this run (cached entries still used).",
-                        norm_src,
-                        self.target_lang,
-                    )
-                    return ""
-                if attempt >= self.max_retries:
-                    logger.warning("Translation failed (%s -> %s): %s", norm_src, self.target_lang, exc)
-                    return ""
-                time.sleep(0.5 * (attempt + 1))
-        return ""
+        res_clean = self._translate_live(cleaned, norm_src)
+        if res_clean:
+            self._cache_put(norm_src, cleaned, res_clean)
+        return res_clean
 
-    def translate_batch(self, texts: List[str], src_lang: str = "auto") -> Dict[str, str]:
-        """Translate unique texts with caching and newline-delimited batching to minimize HTTP calls."""
+    def translate_batch(
+        self,
+        texts: List[str],
+        src_lang: str = "auto",
+        max_batch_chars: int = BATCH_MAX_CHARS,
+    ) -> Dict[str, str]:
+        """Translate unique texts with caching and newline-delimited batching (~900 chars/batch)."""
         norm_src = self._normalize_src_lang(src_lang)
         results: Dict[str, str] = {}
         missing: List[str] = []
@@ -165,24 +299,24 @@ class TranslatorService:
             else:
                 missing.append(cleaned)
 
-        if not missing or not self.enabled or self._rate_limited:
+        if not missing or not self.enabled or self._all_backends_limited:
             for t in missing:
                 results[t] = ""
             return results
 
-        # Batch small/medium items via newline separator (avoid splitting items that contain newlines)
+        # Batch items via newline separator up to ~max_batch_chars per request
         batch: List[str] = []
         batch_len = 0
         batches: List[List[str]] = []
         for item in missing:
-            if "\n" in item or len(item) > 250:
+            if "\n" in item or len(item) > max_batch_chars // 2:
                 if batch:
                     batches.append(batch)
                     batch = []
                     batch_len = 0
                 batches.append([item])
                 continue
-            if batch and batch_len + len(item) + 1 > 600:
+            if batch and batch_len + len(item) + 1 > max_batch_chars:
                 batches.append(batch)
                 batch = []
                 batch_len = 0
@@ -192,7 +326,7 @@ class TranslatorService:
             batches.append(batch)
 
         for grp in batches:
-            if self._rate_limited:
+            if self._all_backends_limited:
                 for orig in grp:
                     results[orig] = ""
                 continue
@@ -200,8 +334,8 @@ class TranslatorService:
                 results[grp[0]] = self.translate(grp[0], src_lang=norm_src)
                 continue
             joined = "\n".join(grp)
-            translated = self.translate(joined, src_lang=norm_src)
-            if self._rate_limited:
+            translated = self._translate_live(joined, norm_src)
+            if self._all_backends_limited and not translated:
                 for orig in grp:
                     results[orig] = ""
                 continue
@@ -214,40 +348,67 @@ class TranslatorService:
                     else:
                         results[orig] = ""
             else:
-                # Fallback to individual calls if line count shifted
+                # Fallback to individual calls if line count shifted or batch returned empty
                 for orig in grp:
-                    if self._rate_limited:
+                    if self._all_backends_limited:
                         results[orig] = ""
                     else:
                         results[orig] = self.translate(orig, src_lang=norm_src)
         return results
 
-    def backfill_vocab_vi(self, vocab: Dict[str, dict], max_new_lookups: int = 120) -> int:
-        """Fill missing meanings_vi for vocab entries using lemma or first English gloss."""
-        if not self.enabled:
+    def backfill_vocab_vi(self, vocab: Dict[str, dict], max_new_lookups: int = 300) -> int:
+        """Fill missing meanings_vi for vocab entries (prioritizing leveled entries first)."""
+        if not self.enabled and self._conn is None:
             return 0
-        candidates_by_lang: Dict[str, List[tuple[str, str]]] = {}
-        count = 0
-        for vkey, entry in vocab.items():
+
+        # Prioritize entries with non-null JLPT/HSK level first
+        prioritized_items = sorted(
+            vocab.items(),
+            key=lambda kv: (0 if kv[1].get("level") else 1, kv[0]),
+        )
+
+        pending_by_lang: Dict[str, List[Tuple[str, str]]] = {}
+        seen_new_texts: Dict[str, Set[str]] = {}
+        new_lookup_count = 0
+        filled = 0
+
+        for vkey, entry in prioritized_items:
             if entry.get("meanings_vi"):
                 continue
-            if count >= max_new_lookups:
-                break
             if entry.get("meanings_en"):
-                src_text = entry["meanings_en"][0]
+                src_text = (entry["meanings_en"][0] or "").strip()
                 src_lang = "en"
             else:
-                # Translate lemma directly for short meaningful words
                 lemma = (entry.get("lemma") or "").strip()
                 if not lemma or len(lemma) > 12:
                     continue
                 src_text = lemma
                 src_lang = "ja" if entry.get("language") == "ja" else "zh-CN"
-            candidates_by_lang.setdefault(src_lang, []).append((vkey, src_text))
-            count += 1
+            if not src_text:
+                continue
 
-        filled = 0
-        for src_lang, pairs in candidates_by_lang.items():
+            # Populate free cache hits without spending new lookup budget
+            cached = self._cache_get(self._normalize_src_lang(src_lang), src_text)
+            if cached:
+                entry["meanings_vi"] = [cached]
+                filled += 1
+                continue
+
+            if not self.enabled or self._all_backends_limited:
+                continue
+
+            lang_seen = seen_new_texts.setdefault(src_lang, set())
+            if src_text not in lang_seen:
+                if new_lookup_count >= max_new_lookups:
+                    continue
+                lang_seen.add(src_text)
+                new_lookup_count += 1
+            pending_by_lang.setdefault(src_lang, []).append((vkey, src_text))
+
+        if not self.enabled or self._all_backends_limited:
+            return filled
+
+        for src_lang, pairs in pending_by_lang.items():
             texts = [t for _, t in pairs]
             tr_map = self.translate_batch(texts, src_lang=src_lang)
             for vkey, src_text in pairs:

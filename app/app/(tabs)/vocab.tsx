@@ -15,7 +15,6 @@ import type {
   Language,
   VocabLevel,
   VocabWithStatus,
-  WordStatus,
 } from '../../src/core';
 import { speakWord } from '../../src/core';
 import { useApp } from '../../src/ui/context/AppContext';
@@ -27,8 +26,6 @@ import {
 } from '../../src/ui/components/WordPopupModal';
 import {
   getLevelBadgeColors,
-  getStatusBadgeColors,
-  getStatusLabel,
   radius,
   spacing,
   typography,
@@ -50,8 +47,6 @@ export default function VocabScreen() {
     repo,
     theme,
     settings,
-    wordStatuses,
-    setWordStatus,
     dataVersion,
     bumpDataVersion,
   } = useApp();
@@ -59,7 +54,6 @@ export default function VocabScreen() {
   const [search, setSearch] = useState('');
   const [langFilter, setLangFilter] = useState<'all' | Language>('all');
   const [levelFilter, setLevelFilter] = useState<'all' | VocabLevel>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | WordStatus>('all');
   const [items, setItems] = useState<VocabWithStatus[]>([]);
   const [decks, setDecks] = useState<Deck[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,7 +73,6 @@ export default function VocabScreen() {
         repo.searchVocab({
           language: langFilter === 'all' ? undefined : langFilter,
           level: levelFilter === 'all' ? undefined : levelFilter,
-          status: statusFilter === 'all' ? undefined : statusFilter,
           search: search.trim() || undefined,
           limit: 300,
         }),
@@ -90,7 +83,7 @@ export default function VocabScreen() {
     } finally {
       setLoading(false);
     }
-  }, [repo, langFilter, levelFilter, statusFilter, search]);
+  }, [repo, langFilter, levelFilter, search]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -138,9 +131,7 @@ export default function VocabScreen() {
   };
 
   const renderItem = ({ item }: { item: VocabWithStatus }) => {
-    const status = wordStatuses[item.id] ?? item.status ?? 'new';
     const levelColors = getLevelBadgeColors(theme, item.level);
-    const statusColors = getStatusBadgeColors(theme, status);
 
     return (
       <TouchableOpacity
@@ -177,11 +168,6 @@ export default function VocabScreen() {
                 border={levelColors.border}
               />
             ) : null}
-            <Badge
-              label={getStatusLabel(status)}
-              bg={statusColors.bg}
-              fg={statusColors.fg}
-            />
             {item.han_viet ? (
               <Text style={[styles.hanVietText, { color: theme.hanVietText }]}>
                 {item.han_viet}
@@ -253,7 +239,7 @@ export default function VocabScreen() {
           ) : null}
         </View>
 
-        {/* Language & Status Row */}
+        {/* Language filter row */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -286,43 +272,6 @@ export default function VocabScreen() {
                   ]}
                 >
                   {f.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-
-          <View style={[styles.chipSep, { backgroundColor: theme.divider }]} />
-
-          {(
-            [
-              { key: 'all', label: 'Mọi trạng thái' },
-              { key: 'new', label: 'Chưa biết' },
-              { key: 'learning', label: 'Đang học' },
-              { key: 'known', label: 'Đã thuộc' },
-            ] as Array<{ key: 'all' | WordStatus; label: string }>
-          ).map((s) => {
-            const active = statusFilter === s.key;
-            return (
-              <TouchableOpacity
-                key={s.key}
-                onPress={() => setStatusFilter(s.key)}
-                style={[
-                  styles.chip,
-                  {
-                    backgroundColor: active
-                      ? theme.primaryMuted
-                      : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    { color: active ? theme.primary : theme.textSecondary },
-                  ]}
-                >
-                  {s.label}
                 </Text>
               </TouchableOpacity>
             );
@@ -415,13 +364,12 @@ export default function VocabScreen() {
               theme={theme}
               icon="book-outline"
               title="Không tìm thấy từ vựng"
-              subtitle="Thử xóa từ khóa tìm kiếm hoặc nới rộng bộ lọc cấp độ / trạng thái."
+              subtitle="Thử xóa từ khóa tìm kiếm hoặc nới rộng bộ lọc ngôn ngữ / cấp độ."
               actionLabel="Đặt lại bộ lọc"
               onAction={() => {
                 setSearch('');
                 setLangFilter('all');
                 setLevelFilter('all');
-                setStatusFilter('all');
               }}
             />
           }
@@ -434,12 +382,8 @@ export default function VocabScreen() {
         theme={theme}
         ttsRate={settings.defaultTtsRate}
         showHanViet={settings.showHanViet}
-        wordStatus={
-          popupCtx?.vocabId ? wordStatuses[popupCtx.vocabId] ?? 'new' : 'new'
-        }
         decks={decks}
         onClose={() => setPopupCtx(null)}
-        onChangeStatus={(vocabId, st) => void setWordStatus(vocabId, st)}
         onAddToDeck={handleAddToDeck}
         hasCardInDeck={
           repo
@@ -490,11 +434,6 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: 12.5,
     fontWeight: '600',
-  },
-  chipSep: {
-    width: 1,
-    height: 18,
-    marginHorizontal: 2,
   },
   levelChip: {
     paddingHorizontal: 10,

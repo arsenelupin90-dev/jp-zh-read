@@ -158,4 +158,30 @@ describe('Pack Ingestion, Word Status & Sync Service', () => {
     expect(secondSync.skippedPacks).toBe(1);
     db.close();
   });
+
+  test('setArticleRead toggles read state and preserves it across pack re-upsert', async () => {
+    const db = await InMemoryDatabaseAdapter.create();
+    const repo = new AppRepository(db);
+    await repo.initialize(seedPack);
+
+    const targetId = seedPack.articles[0].id;
+    const before = await repo.getArticleById(targetId);
+    expect(before?.is_read).toBe(false);
+
+    await repo.setArticleRead(targetId, true);
+    const afterRead = await repo.getArticleById(targetId);
+    expect(afterRead?.is_read).toBe(true);
+    expect(typeof afterRead?.read_at).toBe('number');
+
+    // Re-upserting the same pack should not wipe read status
+    await repo.upsertContentPack(seedPack);
+    const afterResync = await repo.getArticleById(targetId);
+    expect(afterResync?.is_read).toBe(true);
+
+    await repo.setArticleRead(targetId, false);
+    const afterUnread = await repo.getArticleById(targetId);
+    expect(afterUnread?.is_read).toBe(false);
+    expect(afterUnread?.read_at).toBeNull();
+    db.close();
+  });
 });

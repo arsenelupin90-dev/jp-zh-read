@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import type { Article } from '../core/types';
 
 export type ColorSchemeMode = 'light' | 'dark' | 'system';
 
@@ -9,6 +10,20 @@ export interface BadgeColors {
   fg: string;
   border: string;
   highlightBg: string;
+  bar: string;
+}
+
+export interface LevelDistributionSegment {
+  level: string;
+  count: number;
+  percentage: number;
+  colors: BadgeColors;
+}
+
+export interface ArticleLevelDistribution {
+  dominant: string | null;
+  totalLeveled: number;
+  segments: LevelDistributionSegment[];
 }
 
 export interface ThemeColors {
@@ -69,56 +84,56 @@ export interface ThemeColors {
 }
 
 const lightLevels: Record<string, BadgeColors> = {
-  // JLPT (N5 easiest -> N1 hardest)
-  N5: { bg: '#E6F7EE', fg: '#136B3F', border: '#B2E4C8', highlightBg: 'rgba(19, 107, 63, 0.12)' },
-  N4: { bg: '#E4F4FA', fg: '#0E6285', border: '#B0DCEE', highlightBg: 'rgba(14, 98, 133, 0.12)' },
-  N3: { bg: '#EEF2FF', fg: '#3249A8', border: '#C7D2FE', highlightBg: 'rgba(50, 73, 168, 0.12)' },
-  N2: { bg: '#FFF4E5', fg: '#A35200', border: '#FFD8A8', highlightBg: 'rgba(163, 82, 0, 0.13)' },
-  N1: { bg: '#FDECEC', fg: '#A61E2A', border: '#F8C4C9', highlightBg: 'rgba(166, 30, 42, 0.13)' },
+  // JLPT (5 distinct hues across the color wheel: N5 easiest -> N1 hardest)
+  N5: { bg: '#DCFCE7', fg: '#14532D', border: '#4ADE80', highlightBg: 'rgba(22, 163, 74, 0.14)', bar: '#16A34A' },
+  N4: { bg: '#DBEAFE', fg: '#1E3A8A', border: '#60A5FA', highlightBg: 'rgba(37, 99, 235, 0.14)', bar: '#2563EB' },
+  N3: { bg: '#FEF9C3', fg: '#713F12', border: '#FACC15', highlightBg: 'rgba(202, 138, 4, 0.16)', bar: '#CA8A04' },
+  N2: { bg: '#FFEDD5', fg: '#7C2D12', border: '#FB923C', highlightBg: 'rgba(234, 88, 12, 0.15)', bar: '#EA580C' },
+  N1: { bg: '#FEE2E2', fg: '#7F1D1D', border: '#F87171', highlightBg: 'rgba(220, 38, 38, 0.15)', bar: '#DC2626' },
 
-  // HSK 3.0 (HSK1..HSK6, HSK7-9)
-  HSK1: { bg: '#E6F7EE', fg: '#136B3F', border: '#B2E4C8', highlightBg: 'rgba(19, 107, 63, 0.12)' },
-  HSK2: { bg: '#E3F6F5', fg: '#0F6B66', border: '#B2E2DF', highlightBg: 'rgba(15, 107, 102, 0.12)' },
-  HSK3: { bg: '#E4F4FA', fg: '#0E6285', border: '#B0DCEE', highlightBg: 'rgba(14, 98, 133, 0.12)' },
-  HSK4: { bg: '#EEF2FF', fg: '#3249A8', border: '#C7D2FE', highlightBg: 'rgba(50, 73, 168, 0.12)' },
-  HSK5: { bg: '#F5EEFF', fg: '#62319E', border: '#D9C2F7', highlightBg: 'rgba(98, 49, 158, 0.13)' },
-  HSK6: { bg: '#FFF4E5', fg: '#A35200', border: '#FFD8A8', highlightBg: 'rgba(163, 82, 0, 0.13)' },
-  'HSK7-9': { bg: '#FDECEC', fg: '#A61E2A', border: '#F8C4C9', highlightBg: 'rgba(166, 30, 42, 0.14)' },
+  // HSK 3.0 (7 distinct hues across the color wheel: HSK1..HSK6, HSK7-9)
+  HSK1: { bg: '#DCFCE7', fg: '#14532D', border: '#4ADE80', highlightBg: 'rgba(22, 163, 74, 0.14)', bar: '#16A34A' },
+  HSK2: { bg: '#E0F2FE', fg: '#0C4A6E', border: '#38BDF8', highlightBg: 'rgba(2, 132, 199, 0.14)', bar: '#0284C7' },
+  HSK3: { bg: '#E0E7FF', fg: '#312E81', border: '#818CF8', highlightBg: 'rgba(79, 70, 229, 0.14)', bar: '#4F46E5' },
+  HSK4: { bg: '#FEF3C7', fg: '#78350F', border: '#FBBF24', highlightBg: 'rgba(217, 119, 6, 0.15)', bar: '#D97706' },
+  HSK5: { bg: '#FFEDD5', fg: '#7C2D12', border: '#FB923C', highlightBg: 'rgba(234, 88, 12, 0.15)', bar: '#EA580C' },
+  HSK6: { bg: '#FEE2E2', fg: '#7F1D1D', border: '#F87171', highlightBg: 'rgba(220, 38, 38, 0.15)', bar: '#DC2626' },
+  'HSK7-9': { bg: '#F3E8FF', fg: '#581C87', border: '#C084FC', highlightBg: 'rgba(147, 51, 234, 0.15)', bar: '#9333EA' },
 
   // Fallback for null/unknown
-  unknown: { bg: '#F1F2F4', fg: '#5B6270', border: '#DDE1E7', highlightBg: 'rgba(91, 98, 112, 0.08)' },
+  unknown: { bg: '#F1F5F9', fg: '#475569', border: '#CBD5E1', highlightBg: 'rgba(100, 116, 139, 0.10)', bar: '#94A3B8' },
 };
 
 const darkLevels: Record<string, BadgeColors> = {
-  // JLPT
-  N5: { bg: '#123124', fg: '#6FE0A1', border: '#1E523B', highlightBg: 'rgba(111, 224, 161, 0.18)' },
-  N4: { bg: '#112D3A', fg: '#6CCDF0', border: '#1D4B61', highlightBg: 'rgba(108, 205, 240, 0.18)' },
-  N3: { bg: '#1E2547', fg: '#9DB0FF', border: '#313D75', highlightBg: 'rgba(157, 176, 255, 0.20)' },
-  N2: { bg: '#3B2610', fg: '#FFB86B', border: '#613E19', highlightBg: 'rgba(255, 184, 107, 0.20)' },
-  N1: { bg: '#3D181C', fg: '#FF8A94', border: '#66282E', highlightBg: 'rgba(255, 138, 148, 0.22)' },
+  // JLPT (vivid bright bars & crisp readable fg/bg/border)
+  N5: { bg: '#052E16', fg: '#86EFAC', border: '#16A34A', highlightBg: 'rgba(34, 197, 94, 0.22)', bar: '#22C55E' },
+  N4: { bg: '#172554', fg: '#93C5FD', border: '#2563EB', highlightBg: 'rgba(96, 165, 250, 0.22)', bar: '#60A5FA' },
+  N3: { bg: '#422006', fg: '#FEF08A', border: '#CA8A04', highlightBg: 'rgba(250, 204, 21, 0.22)', bar: '#FACC15' },
+  N2: { bg: '#431407', fg: '#FDBA74', border: '#EA580C', highlightBg: 'rgba(251, 146, 60, 0.24)', bar: '#FB923C' },
+  N1: { bg: '#450A0A', fg: '#FCA5A5', border: '#DC2626', highlightBg: 'rgba(248, 113, 113, 0.24)', bar: '#F87171' },
 
-  // HSK 3.0
-  HSK1: { bg: '#123124', fg: '#6FE0A1', border: '#1E523B', highlightBg: 'rgba(111, 224, 161, 0.18)' },
-  HSK2: { bg: '#103130', fg: '#6CE0D9', border: '#1A524F', highlightBg: 'rgba(108, 224, 217, 0.18)' },
-  HSK3: { bg: '#112D3A', fg: '#6CCDF0', border: '#1D4B61', highlightBg: 'rgba(108, 205, 240, 0.18)' },
-  HSK4: { bg: '#1E2547', fg: '#9DB0FF', border: '#313D75', highlightBg: 'rgba(157, 176, 255, 0.20)' },
-  HSK5: { bg: '#2B1D42', fg: '#C9A4FF', border: '#462F6B', highlightBg: 'rgba(201, 164, 255, 0.20)' },
-  HSK6: { bg: '#3B2610', fg: '#FFB86B', border: '#613E19', highlightBg: 'rgba(255, 184, 107, 0.20)' },
-  'HSK7-9': { bg: '#3D181C', fg: '#FF8A94', border: '#66282E', highlightBg: 'rgba(255, 138, 148, 0.22)' },
+  // HSK 3.0 (7 distinct vivid hues)
+  HSK1: { bg: '#052E16', fg: '#86EFAC', border: '#16A34A', highlightBg: 'rgba(34, 197, 94, 0.22)', bar: '#22C55E' },
+  HSK2: { bg: '#082F49', fg: '#7DD3FC', border: '#0284C7', highlightBg: 'rgba(56, 189, 248, 0.22)', bar: '#38BDF8' },
+  HSK3: { bg: '#1E1B4B', fg: '#A5B4FC', border: '#4F46E5', highlightBg: 'rgba(129, 140, 248, 0.24)', bar: '#818CF8' },
+  HSK4: { bg: '#451A03', fg: '#FDE68A', border: '#D97706', highlightBg: 'rgba(251, 191, 36, 0.22)', bar: '#FBBF24' },
+  HSK5: { bg: '#431407', fg: '#FDBA74', border: '#EA580C', highlightBg: 'rgba(251, 146, 60, 0.24)', bar: '#FB923C' },
+  HSK6: { bg: '#450A0A', fg: '#FCA5A5', border: '#DC2626', highlightBg: 'rgba(248, 113, 113, 0.24)', bar: '#F87171' },
+  'HSK7-9': { bg: '#3B0764', fg: '#D8B4FE', border: '#9333EA', highlightBg: 'rgba(192, 132, 252, 0.24)', bar: '#C084FC' },
 
-  unknown: { bg: '#252830', fg: '#A3AABB', border: '#343945', highlightBg: 'rgba(163, 170, 187, 0.12)' },
+  unknown: { bg: '#1E293B', fg: '#CBD5E1', border: '#475569', highlightBg: 'rgba(148, 163, 184, 0.14)', bar: '#64748B' },
 };
 
 const lightStatuses: Record<WordStatusKey, BadgeColors> = {
-  new: { bg: '#EAF2FF', fg: '#1D5FD1', border: '#BDD4FA', highlightBg: 'rgba(29, 95, 209, 0.12)' },
-  learning: { bg: '#FFF4E0', fg: '#A85D00', border: '#F5D49B', highlightBg: 'rgba(217, 119, 6, 0.16)' },
-  known: { bg: '#E7F6EC', fg: '#157347', border: '#B6E0C5', highlightBg: 'rgba(21, 115, 71, 0.08)' },
+  new: { bg: '#EAF2FF', fg: '#1D5FD1', border: '#BDD4FA', highlightBg: 'rgba(29, 95, 209, 0.12)', bar: '#2563EB' },
+  learning: { bg: '#FFF4E0', fg: '#A85D00', border: '#F5D49B', highlightBg: 'rgba(217, 119, 6, 0.16)', bar: '#D97706' },
+  known: { bg: '#E7F6EC', fg: '#157347', border: '#B6E0C5', highlightBg: 'rgba(21, 115, 71, 0.08)', bar: '#16A34A' },
 };
 
 const darkStatuses: Record<WordStatusKey, BadgeColors> = {
-  new: { bg: '#162847', fg: '#7DB2FF', border: '#254275', highlightBg: 'rgba(125, 178, 255, 0.20)' },
-  learning: { bg: '#3B2910', fg: '#FFBD66', border: '#63441A', highlightBg: 'rgba(255, 189, 102, 0.22)' },
-  known: { bg: '#123022', fg: '#6BD99D', border: '#1E523A', highlightBg: 'rgba(107, 217, 157, 0.12)' },
+  new: { bg: '#162847', fg: '#7DB2FF', border: '#254275', highlightBg: 'rgba(125, 178, 255, 0.20)', bar: '#60A5FA' },
+  learning: { bg: '#3B2910', fg: '#FFBD66', border: '#63441A', highlightBg: 'rgba(255, 189, 102, 0.22)', bar: '#FBBF24' },
+  known: { bg: '#123022', fg: '#6BD99D', border: '#1E523A', highlightBg: 'rgba(107, 217, 157, 0.12)', bar: '#22C55E' },
 };
 
 export const lightTheme: ThemeColors = {
@@ -324,11 +339,129 @@ export function getStatusLabel(status: WordStatusKey): string {
 export const NEWSPAPER_SOURCES = [
   { id: 'asahi', name: '朝日新聞', label: 'Asahi (朝日新聞)', language: 'ja' as const, script: 'ja' as const },
   { id: 'mainichi', name: '毎日新聞', label: 'Mainichi (毎日新聞)', language: 'ja' as const, script: 'ja' as const },
+  { id: 'jiji', name: '時事通信', label: 'Jiji (時事通信)', language: 'ja' as const, script: 'ja' as const },
+  { id: 'sankei', name: '産経新聞', label: 'Sankei (産経新聞)', language: 'ja' as const, script: 'ja' as const },
   { id: 'thepaper', name: '澎湃新闻', label: '澎湃新闻', language: 'zh' as const, script: 'zh-Hans' as const },
   { id: 'infzm', name: '南方周末', label: '南方周末', language: 'zh' as const, script: 'zh-Hans' as const },
   { id: 'zaobao', name: '联合早报', label: '联合早报', language: 'zh' as const, script: 'zh-Hans' as const },
   { id: 'udn', name: '联合报', label: '联合报', language: 'zh' as const, script: 'zh-Hant' as const },
 ] as const;
+
+const ZH_LEVEL_ORDER = ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6', 'HSK7-9'] as const;
+const JA_LEVEL_ORDER = ['N5', 'N4', 'N3', 'N2', 'N1'] as const;
+
+export function computeArticleLevelDistribution(
+  article: Article,
+  theme: ThemeColors
+): ArticleLevelDistribution {
+  const order: readonly string[] =
+    article.language === 'zh' ? ZH_LEVEL_ORDER : JA_LEVEL_ORDER;
+
+  // 1. Compute unique-word counts from article.paragraphs (deduplicated by vid)
+  const seen = new Map<string, string>();
+  for (const para of article.paragraphs ?? []) {
+    for (const sent of para.sentences ?? []) {
+      for (const tok of sent.tokens ?? []) {
+        if (tok.p || !tok.vid || !tok.lvl) continue;
+        if (!seen.has(tok.vid)) {
+          seen.set(tok.vid, tok.lvl);
+        }
+      }
+    }
+  }
+
+  let counts: Record<string, number> = {};
+  let totalLeveled = seen.size;
+  let fallbackPercentages: Record<string, number> | undefined;
+
+  if (totalLeveled > 0) {
+    for (const lvl of seen.values()) {
+      counts[lvl] = (counts[lvl] ?? 0) + 1;
+    }
+  } else {
+    // 2. Fallback to article.level_summary.percentages / counts
+    const summary = article.level_summary;
+    const rawCounts = summary?.counts ?? {};
+    const rawPct = summary?.percentages;
+    const countSum = Object.values(rawCounts).reduce(
+      (acc, v) => acc + (Number(v) > 0 ? Number(v) : 0),
+      0
+    );
+
+    if (countSum > 0) {
+      counts = rawCounts;
+      totalLeveled =
+        typeof summary?.total_leveled === 'number' && summary.total_leveled > 0
+          ? summary.total_leveled
+          : countSum;
+      fallbackPercentages = rawPct;
+    } else if (rawPct && Object.keys(rawPct).length > 0) {
+      fallbackPercentages = rawPct;
+      totalLeveled =
+        typeof summary?.total_leveled === 'number' && summary.total_leveled > 0
+          ? summary.total_leveled
+          : 0;
+    }
+  }
+
+  const orderedLevels = [...order];
+  for (const key of Object.keys(counts)) {
+    if (!orderedLevels.includes(key)) orderedLevels.push(key);
+  }
+  if (fallbackPercentages) {
+    for (const key of Object.keys(fallbackPercentages)) {
+      if (!orderedLevels.includes(key)) orderedLevels.push(key);
+    }
+  }
+
+  const segments: LevelDistributionSegment[] = [];
+  let dominant: string | null = null;
+  let highestPct = -1;
+
+  for (const level of orderedLevels) {
+    const count = Number(counts[level] ?? 0);
+    let percentage = 0;
+
+    if (totalLeveled > 0 && count > 0) {
+      percentage =
+        fallbackPercentages &&
+        typeof fallbackPercentages[level] === 'number' &&
+        fallbackPercentages[level] > 0
+          ? Math.round(fallbackPercentages[level] * 10) / 10
+          : Math.round((count * 1000) / totalLeveled) / 10;
+    } else if (
+      fallbackPercentages &&
+      typeof fallbackPercentages[level] === 'number' &&
+      fallbackPercentages[level] > 0
+    ) {
+      percentage = Math.round(fallbackPercentages[level] * 10) / 10;
+    }
+
+    if (percentage > 0 || count > 0) {
+      segments.push({
+        level,
+        count,
+        percentage,
+        colors: getLevelBadgeColors(theme, level),
+      });
+      // Tie-breaker: >= while iterating easiest -> hardest selects harder level
+      if (percentage >= highestPct) {
+        highestPct = percentage;
+        dominant = level;
+      }
+    }
+  }
+
+  if (!dominant && article.level_summary?.dominant) {
+    dominant = String(article.level_summary.dominant);
+  }
+
+  return {
+    dominant,
+    totalLeveled,
+    segments,
+  };
+}
 
 export const TTS_SPEEDS = [0.6, 0.8, 1.0, 1.25, 1.5] as const;
 

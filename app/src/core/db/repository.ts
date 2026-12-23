@@ -60,6 +60,11 @@ function rowToArticle(row: Record<string, unknown>): Article {
       { dominant: null, counts: {} }
     ),
     paragraphs: safeJsonParse<Paragraph[]>(row.paragraphs_json as string, []),
+    is_read: Boolean(Number(row.is_read ?? 0)),
+    read_at:
+      row.read_at !== null && row.read_at !== undefined
+        ? Number(row.read_at)
+        : null,
   };
 }
 
@@ -152,6 +157,7 @@ export class AppRepository {
     seedPack?: ContentPack
   ): Promise<{ seeded: boolean }> {
     await this.db.execAsync(SCHEMA_SQL);
+    await this.ensureArticleReadColumns();
     await this.ensureDefaultDecks();
 
     let seeded = false;
@@ -171,6 +177,23 @@ export class AppRepository {
     }
 
     return { seeded };
+  }
+
+  private async ensureArticleReadColumns(): Promise<void> {
+    const cols = await this.db.getAllAsync<{ name: string }>(
+      'PRAGMA table_info(articles)'
+    );
+    const names = new Set(cols.map((c) => String(c.name)));
+    if (!names.has('is_read')) {
+      await this.db.execAsync(
+        'ALTER TABLE articles ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0'
+      );
+    }
+    if (!names.has('read_at')) {
+      await this.db.execAsync(
+        'ALTER TABLE articles ADD COLUMN read_at INTEGER'
+      );
+    }
   }
 
   private async ensureDefaultDecks(): Promise<void> {
@@ -413,6 +436,14 @@ export class AppRepository {
       [id]
     );
     return row ? rowToArticle(row) : null;
+  }
+
+  async setArticleRead(articleId: string, isRead: boolean): Promise<void> {
+    const readAt = isRead ? Date.now() : null;
+    await this.db.runAsync(
+      'UPDATE articles SET is_read = ?, read_at = ? WHERE id = ?',
+      [isRead ? 1 : 0, readAt, articleId]
+    );
   }
 
   // ============================================================
@@ -923,7 +954,10 @@ export class AppRepository {
     }
 
     return {
-      feedUrl: map.feedUrl ?? DEFAULT_SETTINGS.feedUrl,
+      feedUrl:
+        map.feedUrl && map.feedUrl.trim().length > 0
+          ? map.feedUrl
+          : DEFAULT_SETTINGS.feedUrl,
       autoSync: map.autoSync !== undefined ? map.autoSync === 'true' : DEFAULT_SETTINGS.autoSync,
       defaultTtsRate:
         map.defaultTtsRate !== undefined

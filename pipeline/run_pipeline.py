@@ -28,7 +28,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--sources",
         type=str,
         default="",
-        help="Comma-separated source IDs (e.g. asahi,mainichi,thepaper,infzm,zaobao,udn). Default: all.",
+        help="Comma-separated source IDs (e.g. asahi,mainichi,jiji,sankei,thepaper,infzm,zaobao,udn). Default: all.",
     )
     parser.add_argument(
         "--limit",
@@ -130,7 +130,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         pack = packager.build_pack(
             raw_articles=raw_articles,
             pack_date=args.date.strip() or None,
-            backfill_vocab_limit=80 if not args.no_translate else 0,
+            backfill_vocab_limit=300 if not args.no_translate else 0,
         )
         pack_path, manifest_path = write_pack_and_manifest(
             pack=pack,

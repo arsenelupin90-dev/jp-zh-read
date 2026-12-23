@@ -15,7 +15,9 @@ import type { Article, ScriptType } from '../../src/core';
 import { useApp } from '../../src/ui/context/AppContext';
 import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
+import { LevelDistributionBar } from '../../src/ui/components/LevelDistributionBar';
 import {
+  computeArticleLevelDistribution,
   formatPublishedDate,
   getLevelBadgeColors,
   getScriptLabel,
@@ -44,6 +46,7 @@ export default function ArticlesScreen() {
     clearSyncMessage,
     syncNow,
     dataVersion,
+    bumpDataVersion,
   } = useApp();
 
   const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
@@ -90,10 +93,28 @@ export default function ArticlesScreen() {
     await loadArticles();
   }, [syncNow, loadArticles]);
 
+  const handleToggleRead = useCallback(
+    async (article: Article) => {
+      if (!repo) return;
+      const nextRead = !article.is_read;
+      const readAt = nextRead ? Date.now() : null;
+      setArticles((prev) =>
+        prev.map((a) =>
+          a.id === article.id ? { ...a, is_read: nextRead, read_at: readAt } : a
+        )
+      );
+      await repo.setArticleRead(article.id, nextRead);
+      bumpDataVersion();
+    },
+    [repo, bumpDataVersion]
+  );
+
   const renderArticle = ({ item }: { item: Article }) => {
     const scriptColors = theme.scripts[item.script] ?? theme.scripts.ja;
-    const dominantLevel = item.level_summary?.dominant ?? null;
+    const distribution = computeArticleLevelDistribution(item, theme);
+    const dominantLevel = distribution.dominant;
     const levelColors = getLevelBadgeColors(theme, dominantLevel);
+    const isRead = Boolean(item.is_read);
 
     return (
       <TouchableOpacity
@@ -105,7 +126,8 @@ export default function ArticlesScreen() {
           styles.card,
           {
             backgroundColor: theme.card,
-            borderColor: theme.borderSubtle,
+            borderColor: isRead ? theme.success + '55' : theme.borderSubtle,
+            opacity: isRead ? 0.86 : 1,
           },
         ]}
       >
@@ -137,13 +159,37 @@ export default function ArticlesScreen() {
               />
             ) : null}
           </View>
-          <Text style={[styles.dateText, { color: theme.textMuted }]}>
-            {formatPublishedDate(item.published_at)}
-          </Text>
+          <View style={styles.metaRight}>
+            <Text style={[styles.dateText, { color: theme.textMuted }]}>
+              {formatPublishedDate(item.published_at)}
+            </Text>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              onPress={(e) => {
+                e.stopPropagation?.();
+                void handleToggleRead(item);
+              }}
+              accessibilityLabel={
+                isRead ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'
+              }
+            >
+              <Ionicons
+                name={isRead ? 'checkmark-circle' : 'checkmark-circle-outline'}
+                size={22}
+                color={isRead ? theme.success : theme.textMuted}
+              />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Titles */}
-        <Text style={[styles.titleOriginal, { color: theme.text }]}>
+        <Text
+          style={[
+            styles.titleOriginal,
+            { color: isRead ? theme.textSecondary : theme.text },
+          ]}
+        >
           {item.title}
         </Text>
         {item.title_vi ? (
@@ -155,16 +201,28 @@ export default function ArticlesScreen() {
           </Text>
         ) : null}
 
+        {/* Level distribution bar */}
+        <LevelDistributionBar article={item} theme={theme} compact />
+
         {/* Footer info */}
         <View style={styles.cardFooter}>
           <Text style={[styles.footerMeta, { color: theme.textMuted }]}>
             {item.paragraphs.length} đoạn văn
           </Text>
           <View style={styles.readMoreRow}>
-            <Text style={[styles.readMoreText, { color: theme.primary }]}>
-              Đọc ngay
+            <Text
+              style={[
+                styles.readMoreText,
+                { color: isRead ? theme.success : theme.primary },
+              ]}
+            >
+              {isRead ? 'Đã đọc · Đọc lại' : 'Đọc ngay'}
             </Text>
-            <Ionicons name="chevron-forward" size={14} color={theme.primary} />
+            <Ionicons
+              name="chevron-forward"
+              size={14}
+              color={isRead ? theme.success : theme.primary}
+            />
           </View>
         </View>
       </TouchableOpacity>
@@ -302,6 +360,10 @@ export default function ArticlesScreen() {
                     ? 'Asahi (朝日)'
                     : src.id === 'mainichi'
                     ? 'Mainichi (毎日)'
+                    : src.id === 'jiji'
+                    ? 'Jiji (時事)'
+                    : src.id === 'sankei'
+                    ? 'Sankei (産経)'
                     : src.name}
                 </Text>
               </TouchableOpacity>
@@ -492,6 +554,11 @@ const styles = StyleSheet.create({
   dateText: {
     fontSize: 11.5,
     fontWeight: '500',
+  },
+  metaRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   titleOriginal: {
     ...typography.cardTitle,

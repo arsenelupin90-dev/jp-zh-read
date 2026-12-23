@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import type { HighlightMode, StorageStats } from '../../src/core';
+import type { StorageStats } from '../../src/core';
 import { useApp } from '../../src/ui/context/AppContext';
 import {
   formatPublishedDate,
@@ -328,54 +328,26 @@ export default function SettingsScreen() {
           />
         </View>
 
-        {/* Highlight mode default */}
-        <View
-          style={[
-            styles.subBlock,
-            { borderTopColor: theme.divider },
-          ]}
-        >
-          <Text style={[styles.rowTitle, { color: theme.text }]}>
-            Chế độ tô màu mặc định
-          </Text>
-          <View style={styles.pillRow}>
-            {(
-              [
-                { key: 'off', label: 'Tắt' },
-                { key: 'level', label: 'JLPT / HSK 3.0' },
-                { key: 'status', label: 'Trạng thái học' },
-              ] as Array<{ key: HighlightMode; label: string }>
-            ).map((opt) => {
-              const active = settings.highlightMode === opt.key;
-              return (
-                <TouchableOpacity
-                  key={opt.key}
-                  activeOpacity={0.75}
-                  onPress={() =>
-                    void updateSettings({ highlightMode: opt.key })
-                  }
-                  style={[
-                    styles.optionPill,
-                    {
-                      backgroundColor: active
-                        ? theme.primaryMuted
-                        : theme.surfaceAlt,
-                      borderColor: active ? theme.primary : theme.borderSubtle,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.optionPillText,
-                      { color: active ? theme.primary : theme.textSecondary },
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+        {/* Highlight words by JLPT / HSK 3.0 level */}
+        <View style={[styles.switchRow, { borderTopColor: theme.divider }]}>
+          <View style={styles.switchInfo}>
+            <Text style={[styles.rowTitle, { color: theme.text }]}>
+              Tô màu từ theo cấp độ (JLPT / HSK 3.0)
+            </Text>
+            <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+              Đánh dấu từ vựng theo màu cấp độ khi đọc báo
+            </Text>
           </View>
+          <Switch
+            value={settings.highlightMode !== 'off'}
+            onValueChange={(val) =>
+              void updateSettings({ highlightMode: val ? 'level' : 'off' })
+            }
+            trackColor={{ false: theme.border, true: theme.primary + '88' }}
+            thumbColor={
+              settings.highlightMode !== 'off' ? theme.primary : theme.surface
+            }
+          />
         </View>
       </View>
 
@@ -586,21 +558,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
   },
-  subBlock: {
-    paddingTop: spacing.sm + 2,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: spacing.sm,
-  },
   pillRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
-  },
-  optionPill: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
   },
   speedPill: {
     flex: 1,

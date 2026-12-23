@@ -3,7 +3,6 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { HighlightMode, Token, WordStatus } from '../../core';
 import {
   getLevelBadgeColors,
-  getStatusBadgeColors,
   radius,
   ThemeColors,
   typography,
@@ -14,7 +13,7 @@ interface RubyTokenProps {
   theme: ThemeColors;
   showRuby: boolean;
   highlightMode: HighlightMode;
-  status: WordStatus;
+  status?: WordStatus;
   selected?: boolean;
   fontSize?: number;
   onPress?: (token: Token) => void;
@@ -32,7 +31,6 @@ export const RubyToken = React.memo(function RubyToken({
   theme,
   showRuby,
   highlightMode,
-  status,
   selected = false,
   fontSize = typography.readerToken.fontSize,
   onPress,
@@ -46,18 +44,10 @@ export const RubyToken = React.memo(function RubyToken({
   if (selected) {
     bgColor = theme.primaryMuted;
     underlineColor = theme.primary;
-  } else if (isInteractive) {
-    if (highlightMode === 'level' && token.lvl) {
-      const colors = getLevelBadgeColors(theme, token.lvl);
-      bgColor = colors.highlightBg;
-      underlineColor = colors.fg;
-    } else if (highlightMode === 'status') {
-      if (status !== 'known') {
-        const colors = getStatusBadgeColors(theme, status);
-        bgColor = colors.highlightBg;
-        underlineColor = colors.fg;
-      }
-    }
+  } else if (isInteractive && highlightMode === 'level' && token.lvl) {
+    const colors = getLevelBadgeColors(theme, token.lvl);
+    bgColor = colors.highlightBg;
+    underlineColor = colors.bar;
   }
 
   const content = (

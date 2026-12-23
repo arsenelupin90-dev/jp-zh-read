@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 
 SCHEMA_VERSION = 1
 
-VALID_SOURCES = {"asahi", "mainichi", "thepaper", "infzm", "zaobao", "udn"}
+VALID_SOURCES = {"asahi", "mainichi", "jiji", "sankei", "thepaper", "infzm", "zaobao", "udn"}
 VALID_LANGUAGES = {"ja", "zh"}
 VALID_SCRIPTS = {"ja", "zh-Hans", "zh-Hant"}
 VALID_LEVELS = {
@@ -84,6 +84,13 @@ def validate_content_pack(pack: Dict[str, Any]) -> None:
         assert isinstance(art["id"], str) and len(art["id"]) == 40
         ls = art["level_summary"]
         assert "dominant" in ls and "counts" in ls and isinstance(ls["counts"], dict)
+        if "total_leveled" in ls:
+            assert isinstance(ls["total_leveled"], int) and ls["total_leveled"] >= 0
+        if "percentages" in ls:
+            assert isinstance(ls["percentages"], dict)
+            for lvl_k, pct_v in ls["percentages"].items():
+                assert lvl_k in VALID_LEVELS, f"Invalid level in percentages: {lvl_k}"
+                assert isinstance(pct_v, (int, float)) and 0.0 <= pct_v <= 100.0
         for p_idx, para in enumerate(art["paragraphs"]):
             assert para["index"] == p_idx
             assert isinstance(para["text"], str) and para["text"]

@@ -345,6 +345,117 @@
       ],
       "min_chars": 180,
       "min_paragraphs": 2
+    },
+    {
+      "id": "jiji",
+      "name": "時事通信",
+      "language": "ja",
+      "script": "ja",
+      "homepage": "https://www.jiji.com/",
+      "rss_urls": [
+        "https://www.jiji.com/rss/ranking.rdf",
+        "https://www.jiji.com/rss/news.rdf"
+      ],
+      "listing_urls": [
+        "https://www.jiji.com/"
+      ],
+      "article_url_patterns": [
+        "jiji\\.com/jc/article\\?k=\\d+"
+      ],
+      "content_selectors": [
+        "div.ArticleText",
+        "div#article-text",
+        "article"
+      ],
+      "title_selectors": [
+        "h1.article-title",
+        "h1",
+        "meta[property='og:title']"
+      ],
+      "remove_selectors": [
+        "div.ArticleRelation",
+        "div.AdBox",
+        "div[class*='ad-']",
+        "div[class*='Ad']",
+        "div[class*='related']",
+        "div[class*='Related']",
+        "div[class*='recommend']",
+        "div[class*='sns']",
+        "div[class*='share']",
+        "div[class*='caption']",
+        "div[class*='Caption']",
+        "div[class*='footer']",
+        "figcaption",
+        "figure",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [
+        "有料会員記事",
+        "この記事は有料記事です",
+        "有料会員になると続きをお読みいただけます",
+        "会員登録して続きを読む",
+        "ここから先は有料"
+      ],
+      "min_chars": 180,
+      "min_paragraphs": 2
+    },
+    {
+      "id": "sankei",
+      "name": "産経新聞",
+      "language": "ja",
+      "script": "ja",
+      "homepage": "https://www.sankei.com/",
+      "rss_urls": [
+        "https://assets.wor.jp/rss/rdf/sankei/flash.rdf"
+      ],
+      "listing_urls": [
+        "https://www.sankei.com/flash/"
+      ],
+      "article_url_patterns": [
+        "sankei\\.com/article/\\d{8}-[A-Z0-9]+/"
+      ],
+      "content_selectors": [
+        "div.article-body",
+        "article"
+      ],
+      "title_selectors": [
+        "h1.article-headline",
+        "h1",
+        "meta[property='og:title']"
+      ],
+      "remove_selectors": [
+        "div[class*='ad-']",
+        "div[class*='Ad']",
+        "div[class*='related']",
+        "div[class*='recommend']",
+        "div[class*='paywall']",
+        "div[class*='sns']",
+        "div[class*='share']",
+        "div[class*='caption']",
+        "div[class*='banner']",
+        "div[class*='maintenance']",
+        "figcaption",
+        "figure",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [
+        "有料会員記事",
+        "この記事は有料記事です",
+        "有料会員限定",
+        "有料会員になると続きをお読みいただけます",
+        "会員登録して続きを読む",
+        "ここから先は有料"
+      ],
+      "min_chars": 180,
+      "min_paragraphs": 2
     }
   ]
 }
