@@ -37,7 +37,7 @@ jobs:
       # uses: android-actions/setup-android@v3
 
       - name: Install dependencies
-        run: npm ci && npx expo install --fix && npx expo install expo-asset query-string
+        run: npm ci && npx expo install --fix && npx expo install expo-asset query-string expo-font
         
       - name: Run TypeScript check and Jest tests
         run: |
