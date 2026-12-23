@@ -1,10 +1,75 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from '../src/ui/context/AppContext';
 import { radius, spacing } from '../src/ui/theme';
+
+interface ErrorBoundaryState {
+  error: Error | null;
+}
+
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    console.error('AppErrorBoundary caught error:', error, info.componentStack);
+  }
+
+  private handleReset = () => {
+    this.setState({ error: null });
+  };
+
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+
+    const stackPreview = (error.stack ?? '')
+      .split('\n')
+      .slice(0, 10)
+      .join('\n');
+
+    return (
+      <View style={styles.boundaryRoot}>
+        <StatusBar style="dark" />
+        <Text style={styles.errorTitle}>Đã xảy ra lỗi hiển thị</Text>
+        <Text style={styles.errorBody} selectable>
+          {error.message || String(error)}
+        </Text>
+        {stackPreview ? (
+          <ScrollView style={styles.stackBox}>
+            <Text style={styles.stackText} selectable>
+              {stackPreview}
+            </Text>
+          </ScrollView>
+        ) : null}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={this.handleReset}
+          style={[styles.retryBtn, { backgroundColor: '#235952' }]}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Thử lại</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+}
 
 function RootNavigator() {
   const { ready, initError, theme, isDark, retryInit } = useApp();
@@ -66,21 +131,21 @@ function RootNavigator() {
           name="article/[id]"
           options={{
             title: 'Đọc báo',
-            headerBackTitle: 'Quay lại',
+            headerBackTitle: Platform.OS === 'ios' ? 'Quay lại' : undefined,
           }}
         />
         <Stack.Screen
           name="study/[deckId]"
           options={{
             title: 'Ôn tập Flashcards',
-            headerBackTitle: 'Quay lại',
+            headerBackTitle: Platform.OS === 'ios' ? 'Quay lại' : undefined,
           }}
         />
         <Stack.Screen
           name="deck-settings/[deckId]"
           options={{
             title: 'Cài đặt bộ thẻ',
-            headerBackTitle: 'Quay lại',
+            headerBackTitle: Platform.OS === 'ios' ? 'Quay lại' : undefined,
           }}
         />
       </Stack>
@@ -91,9 +156,11 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <AppProvider>
-        <RootNavigator />
-      </AppProvider>
+      <AppErrorBoundary>
+        <AppProvider>
+          <RootNavigator />
+        </AppProvider>
+      </AppErrorBoundary>
     </SafeAreaProvider>
   );
 }
@@ -104,6 +171,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.md,
+  },
+  boundaryRoot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F6F4EF',
+    padding: spacing.xxl,
+    gap: spacing.md,
+  },
+  stackBox: {
+    maxHeight: 220,
+    width: '100%',
+    backgroundColor: '#EFECE4',
+    borderRadius: radius.sm,
+    padding: spacing.md,
+  },
+  stackText: {
+    fontSize: 11.5,
+    color: '#4E5562',
+    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
   },
   loadingText: {
     fontSize: 14.5,

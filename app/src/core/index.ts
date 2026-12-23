@@ -7,7 +7,6 @@ export * from './types';
 // Database & Repository
 export { SCHEMA_SQL, DEFAULT_DECK_IDS, DEFAULT_SETTINGS } from './db/schema';
 export { AppRepository } from './db/repository';
-export { InMemoryDatabaseAdapter } from './db/inMemoryAdapter';
 export { createExpoSqliteAdapter, initializeAppDatabase } from './db/expoAdapter';
 
 // SRS Engine (SM-2, FSRS-4.5/5, Unified Scheduler, .apkg)

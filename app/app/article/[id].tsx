@@ -62,6 +62,7 @@ export default function ArticleReaderScreen() {
   const [article, setArticle] = useState<Article | null>(null);
   const [decks, setDecks] = useState<Deck[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Reader display controls (initialized from user defaults)
   const [showRuby, setShowRuby] = useState(settings.showFuriganaPinyin);
@@ -125,13 +126,21 @@ export default function ArticleReaderScreen() {
 
   useEffect(() => {
     let active = true;
-    if (!repo || !id) return;
+    if (!repo || !id) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setLoadError(null);
     Promise.all([repo.getArticleById(String(id)), repo.getDecks()])
       .then(([art, deckList]) => {
         if (!active) return;
         setArticle(art);
         setDecks(deckList);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -294,7 +303,22 @@ export default function ArticleReaderScreen() {
       <View
         style={[styles.centered, { backgroundColor: theme.readerBackground }]}
       >
+        <Stack.Screen options={{ title: 'Đọc báo' }} />
         <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <Stack.Screen options={{ title: 'Đọc báo' }} />
+        <EmptyState
+          theme={theme}
+          icon="alert-circle-outline"
+          title="Không thể mở bài báo"
+          subtitle={loadError}
+        />
       </View>
     );
   }
@@ -302,6 +326,7 @@ export default function ArticleReaderScreen() {
   if (!article) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <Stack.Screen options={{ title: 'Đọc báo' }} />
         <EmptyState
           theme={theme}
           icon="document-text-outline"

@@ -20,16 +20,26 @@ export default function DeckSettingsScreen() {
 
   const [deck, setDeck] = useState<Deck | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     let active = true;
-    if (!repo || !deckId) return;
+    if (!repo || !deckId) {
+      setLoading(false);
+      return;
+    }
+    setLoadError(null);
     repo
       .getDeckById(String(deckId))
       .then((d) => {
         if (active) setDeck(d);
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadError(err instanceof Error ? err.message : String(err));
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -123,7 +133,24 @@ export default function DeckSettingsScreen() {
   if (loading) {
     return (
       <View style={[styles.centered, { backgroundColor: theme.background }]}>
+        <Stack.Screen options={{ title: 'Cài đặt bộ thẻ' }} />
         <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <Stack.Screen options={{ title: 'Cài đặt bộ thẻ' }} />
+        <EmptyState
+          theme={theme}
+          icon="alert-circle-outline"
+          title="Không thể tải cài đặt bộ thẻ"
+          subtitle={loadError}
+          actionLabel="Quay lại"
+          onAction={() => router.back()}
+        />
       </View>
     );
   }
@@ -131,6 +158,7 @@ export default function DeckSettingsScreen() {
   if (!deck) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <Stack.Screen options={{ title: 'Cài đặt bộ thẻ' }} />
         <EmptyState
           theme={theme}
           icon="layers-outline"

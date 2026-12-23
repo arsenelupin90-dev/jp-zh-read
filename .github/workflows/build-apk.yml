@@ -33,11 +33,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install dependencies
         run: npm ci
+
+      - name: Verify CommonJS query-string compatibility
+        run: node -e "const qs=require('query-string'); const v=require('query-string/package.json').version; if (typeof qs.stringify !== 'function' || typeof qs.parse !== 'function') { console.error('Broken query-string export in v' + v); process.exit(1); } console.log('query-string OK:', v);"
 
       - name: Run TypeScript check and Jest tests
         run: |

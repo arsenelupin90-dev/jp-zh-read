@@ -37,6 +37,7 @@ export default function StudyScreen() {
     reviewsDoneToday: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [sessionReviewed, setSessionReviewed] = useState(0);
   const [sessionLapses, setSessionLapses] = useState(0);
@@ -44,16 +45,25 @@ export default function StudyScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const loadQueue = useCallback(async () => {
-    if (!repo || !deckId) return;
-    const [d, res] = await Promise.all([
-      repo.getDeckById(String(deckId)),
-      repo.getStudyQueue(String(deckId)),
-    ]);
-    setDeck(d);
-    setQueue(res.cards);
-    setStats(res.stats);
-    setRevealed(false);
-    setLoading(false);
+    if (!repo || !deckId) {
+      setLoading(false);
+      return;
+    }
+    setLoadError(null);
+    try {
+      const [d, res] = await Promise.all([
+        repo.getDeckById(String(deckId)),
+        repo.getStudyQueue(String(deckId)),
+      ]);
+      setDeck(d);
+      setQueue(res.cards);
+      setStats(res.stats);
+      setRevealed(false);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
   }, [repo, deckId]);
 
   useEffect(() => {
@@ -125,7 +135,24 @@ export default function StudyScreen() {
   if (loading) {
     return (
       <View style={[styles.centered, { backgroundColor: theme.background }]}>
+        <Stack.Screen options={{ title: 'Ôn tập Flashcards' }} />
         <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <Stack.Screen options={{ title: 'Ôn tập Flashcards' }} />
+        <EmptyState
+          theme={theme}
+          icon="alert-circle-outline"
+          title="Không thể mở bộ thẻ"
+          subtitle={loadError}
+          actionLabel="Thử lại"
+          onAction={() => void loadQueue()}
+        />
       </View>
     );
   }
@@ -133,6 +160,7 @@ export default function StudyScreen() {
   if (!deck) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <Stack.Screen options={{ title: 'Ôn tập Flashcards' }} />
         <EmptyState
           theme={theme}
           icon="layers-outline"
