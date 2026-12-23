@@ -6,7 +6,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { JsStack } from '../../src/ui/navigation/JsStack';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Card,
@@ -135,7 +136,7 @@ export default function StudyScreen() {
   if (loading) {
     return (
       <View style={[styles.centered, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: 'Ôn tập Flashcards' }} />
+        <JsStack.Screen options={{ title: 'Ôn tập Flashcards' }} />
         <ActivityIndicator size="large" color={theme.primary} />
       </View>
     );
@@ -144,7 +145,7 @@ export default function StudyScreen() {
   if (loadError) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: 'Ôn tập Flashcards' }} />
+        <JsStack.Screen options={{ title: 'Ôn tập Flashcards' }} />
         <EmptyState
           theme={theme}
           icon="alert-circle-outline"
@@ -160,7 +161,7 @@ export default function StudyScreen() {
   if (!deck) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: 'Ôn tập Flashcards' }} />
+        <JsStack.Screen options={{ title: 'Ôn tập Flashcards' }} />
         <EmptyState
           theme={theme}
           icon="layers-outline"
@@ -174,12 +175,17 @@ export default function StudyScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <Stack.Screen
+      <JsStack.Screen
         options={{
           title: deck.name,
           headerRight: () => (
             <TouchableOpacity
-              onPress={() => router.push(`/deck-settings/${deck.id}`)}
+              onPress={() =>
+                router.push({
+                  pathname: '/deck-settings/[deckId]',
+                  params: { deckId: deck.id },
+                })
+              }
               hitSlop={8}
               style={{ marginRight: 4 }}
             >
@@ -294,7 +300,12 @@ export default function StudyScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 activeOpacity={0.8}
-                onPress={() => router.push(`/deck-settings/${deck.id}`)}
+                onPress={() =>
+                  router.push({
+                    pathname: '/deck-settings/[deckId]',
+                    params: { deckId: deck.id },
+                  })
+                }
                 style={[
                   styles.secondaryBtn,
                   {

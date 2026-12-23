@@ -6,7 +6,8 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { JsStack } from '../../src/ui/navigation/JsStack';
 import { Deck, DeckConfig, shareDeckAsApkg } from '../../src/core';
 import { useApp } from '../../src/ui/context/AppContext';
 import { DeckOptionsForm } from '../../src/ui/components/DeckOptionsForm';
@@ -133,7 +134,7 @@ export default function DeckSettingsScreen() {
   if (loading) {
     return (
       <View style={[styles.centered, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: 'Cài đặt bộ thẻ' }} />
+        <JsStack.Screen options={{ title: 'Cài đặt bộ thẻ' }} />
         <ActivityIndicator size="large" color={theme.primary} />
       </View>
     );
@@ -142,7 +143,7 @@ export default function DeckSettingsScreen() {
   if (loadError) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: 'Cài đặt bộ thẻ' }} />
+        <JsStack.Screen options={{ title: 'Cài đặt bộ thẻ' }} />
         <EmptyState
           theme={theme}
           icon="alert-circle-outline"
@@ -158,7 +159,7 @@ export default function DeckSettingsScreen() {
   if (!deck) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: 'Cài đặt bộ thẻ' }} />
+        <JsStack.Screen options={{ title: 'Cài đặt bộ thẻ' }} />
         <EmptyState
           theme={theme}
           icon="layers-outline"
@@ -172,7 +173,7 @@ export default function DeckSettingsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <Stack.Screen
+      <JsStack.Screen
         options={{
           title: `Tùy chọn · ${deck.name}`,
         }}

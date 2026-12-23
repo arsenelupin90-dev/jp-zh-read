@@ -98,7 +98,9 @@ export default function ArticlesScreen() {
     return (
       <TouchableOpacity
         activeOpacity={0.78}
-        onPress={() => router.push(`/article/${item.id}`)}
+        onPress={() =>
+          router.push({ pathname: '/article/[id]', params: { id: item.id } })
+        }
         style={[
           styles.card,
           {

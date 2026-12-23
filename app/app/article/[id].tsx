@@ -7,7 +7,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
+import { JsStack } from '../../src/ui/navigation/JsStack';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Article,
@@ -303,7 +304,7 @@ export default function ArticleReaderScreen() {
       <View
         style={[styles.centered, { backgroundColor: theme.readerBackground }]}
       >
-        <Stack.Screen options={{ title: 'Đọc báo' }} />
+        <JsStack.Screen options={{ title: 'Đọc báo' }} />
         <ActivityIndicator size="large" color={theme.primary} />
       </View>
     );
@@ -312,7 +313,7 @@ export default function ArticleReaderScreen() {
   if (loadError) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: 'Đọc báo' }} />
+        <JsStack.Screen options={{ title: 'Đọc báo' }} />
         <EmptyState
           theme={theme}
           icon="alert-circle-outline"
@@ -326,7 +327,7 @@ export default function ArticleReaderScreen() {
   if (!article) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: 'Đọc báo' }} />
+        <JsStack.Screen options={{ title: 'Đọc báo' }} />
         <EmptyState
           theme={theme}
           icon="document-text-outline"
@@ -346,7 +347,7 @@ export default function ArticleReaderScreen() {
     <View
       style={[styles.container, { backgroundColor: theme.readerBackground }]}
     >
-      <Stack.Screen
+      <JsStack.Screen
         options={{
           title: article.source_name,
         }}

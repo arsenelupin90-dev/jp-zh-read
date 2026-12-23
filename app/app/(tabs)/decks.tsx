@@ -143,7 +143,12 @@ export default function DecksScreen() {
       >
         <TouchableOpacity
           activeOpacity={0.75}
-          onPress={() => router.push(`/study/${item.id}`)}
+          onPress={() =>
+            router.push({
+              pathname: '/study/[deckId]',
+              params: { deckId: item.id },
+            })
+          }
           style={styles.deckMainTouch}
         >
           <View style={styles.deckTopRow}>
@@ -216,7 +221,12 @@ export default function DecksScreen() {
         >
           <TouchableOpacity
             activeOpacity={0.8}
-            onPress={() => router.push(`/study/${item.id}`)}
+            onPress={() =>
+              router.push({
+                pathname: '/study/[deckId]',
+                params: { deckId: item.id },
+              })
+            }
             style={[
               styles.studyBtn,
               {
@@ -247,7 +257,12 @@ export default function DecksScreen() {
 
           <TouchableOpacity
             activeOpacity={0.75}
-            onPress={() => router.push(`/deck-settings/${item.id}`)}
+            onPress={() =>
+              router.push({
+                pathname: '/deck-settings/[deckId]',
+                params: { deckId: item.id },
+              })
+            }
             style={[
               styles.settingsBtn,
               {

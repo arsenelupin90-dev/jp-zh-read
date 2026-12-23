@@ -8,11 +8,30 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { enableScreens } from 'react-native-screens';
 import { AppProvider, useApp } from '../src/ui/context/AppContext';
+import { JsStack } from '../src/ui/navigation/JsStack';
 import { radius, spacing } from '../src/ui/theme';
+
+// Disable native RNScreen/RNSScreenStack fragments to avoid react-native-screens 4.4.0
+// crashes with @react-navigation/* 7.22+ on Android release APKs.
+try {
+  enableScreens(false);
+} catch {
+  // Ignore if unavailable in test environment
+}
+
+type GlobalErrorHandler = (error: Error, isFatal?: boolean) => void;
+type ErrorUtilsLike = {
+  getGlobalHandler?: () => GlobalErrorHandler | undefined;
+  setGlobalHandler?: (handler: GlobalErrorHandler) => void;
+};
+
+function getErrorUtils(): ErrorUtilsLike | undefined {
+  return (globalThis as unknown as { ErrorUtils?: ErrorUtilsLike }).ErrorUtils;
+}
 
 interface ErrorBoundaryState {
   error: Error | null;
@@ -23,9 +42,29 @@ class AppErrorBoundary extends React.Component<
   ErrorBoundaryState
 > {
   state: ErrorBoundaryState = { error: null };
+  private prevGlobalHandler: GlobalErrorHandler | undefined;
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { error };
+  }
+
+  componentDidMount(): void {
+    const errorUtils = getErrorUtils();
+    if (errorUtils?.setGlobalHandler) {
+      this.prevGlobalHandler = errorUtils.getGlobalHandler?.();
+      errorUtils.setGlobalHandler((err) => {
+        const normalized = err instanceof Error ? err : new Error(String(err));
+        console.error('Global JS error caught:', normalized);
+        this.setState({ error: normalized });
+      });
+    }
+  }
+
+  componentWillUnmount(): void {
+    const errorUtils = getErrorUtils();
+    if (errorUtils?.setGlobalHandler && this.prevGlobalHandler) {
+      errorUtils.setGlobalHandler(this.prevGlobalHandler);
+    }
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
@@ -117,7 +156,7 @@ function RootNavigator() {
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <Stack
+      <JsStack
         screenOptions={{
           headerStyle: { backgroundColor: theme.surface },
           headerTintColor: theme.text,
@@ -126,29 +165,26 @@ function RootNavigator() {
           contentStyle: { backgroundColor: theme.background },
         }}
       >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen
+        <JsStack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <JsStack.Screen
           name="article/[id]"
           options={{
             title: 'Đọc báo',
-            headerBackTitle: Platform.OS === 'ios' ? 'Quay lại' : undefined,
           }}
         />
-        <Stack.Screen
+        <JsStack.Screen
           name="study/[deckId]"
           options={{
             title: 'Ôn tập Flashcards',
-            headerBackTitle: Platform.OS === 'ios' ? 'Quay lại' : undefined,
           }}
         />
-        <Stack.Screen
+        <JsStack.Screen
           name="deck-settings/[deckId]"
           options={{
             title: 'Cài đặt bộ thẻ',
-            headerBackTitle: Platform.OS === 'ios' ? 'Quay lại' : undefined,
           }}
         />
-      </Stack>
+      </JsStack>
     </>
   );
 }
