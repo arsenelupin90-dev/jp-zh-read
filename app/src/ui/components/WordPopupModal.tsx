@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  GestureResponderEvent,
+  LayoutChangeEvent,
   Modal,
-  PanResponder,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -80,54 +83,18 @@ export function WordPopupModal({
   const [existingDeckIds, setExistingDeckIds] = useState<Record<string, boolean>>({});
   const [speaking, setSpeaking] = useState(false);
 
-  // Refs so PanResponder never captures stale closures
-  const onCloseRef = useRef(onClose);
-  const onPrevWordRef = useRef(onPrevWord);
-  const onNextWordRef = useRef(onNextWord);
-  const canPrevWordRef = useRef(canPrevWord);
-  const canNextWordRef = useRef(canNextWord);
-  const showDeckPickerRef = useRef(showDeckPicker);
-
-  onCloseRef.current = onClose;
-  onPrevWordRef.current = onPrevWord;
-  onNextWordRef.current = onNextWord;
-  canPrevWordRef.current = canPrevWord;
-  canNextWordRef.current = canNextWord;
-  showDeckPickerRef.current = showDeckPicker;
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, g) =>
-        Math.abs(g.dx) > 18 || Math.abs(g.dy) > 22,
-      onMoveShouldSetPanResponderCapture: (_, g) => {
-        const absDx = Math.abs(g.dx);
-        const absDy = Math.abs(g.dy);
-        if (absDx > 18 && absDx > absDy) return true;
-        if (!showDeckPickerRef.current && absDy > 22 && absDy > absDx) {
-          return true;
-        }
-        return false;
-      },
-      onPanResponderRelease: (_, g) => {
-        const absDx = Math.abs(g.dx);
-        const absDy = Math.abs(g.dy);
-        if (g.dx < -45 && absDx > absDy) {
-          if (canPrevWordRef.current !== false) {
-            onPrevWordRef.current?.();
-          }
-        } else if (g.dx > 45 && absDx > absDy) {
-          if (canNextWordRef.current !== false) {
-            onNextWordRef.current?.();
-          }
-        } else if (g.dy < -55 && absDy > absDx) {
-          setShowDeckPicker(true);
-        } else if (g.dy > 55 && absDy > absDx) {
-          onCloseRef.current();
-        }
-      },
-    })
-  ).current;
+  // Raw touch tracker avoids Android ScrollView stealing PanResponder gestures inside <Modal>
+  const scrollOffsetRef = useRef(0);
+  const viewportHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const chromeTouchRef = useRef(false);
+  const touchStartRef = useRef<{
+    x: number;
+    y: number;
+    scrollY: number;
+    canScrollDown: boolean;
+    onChrome: boolean;
+  } | null>(null);
 
   const effectiveVocabId =
     context?.vocabId ??
@@ -141,7 +108,72 @@ export function WordPopupModal({
     setAddingDeckId(null);
     setAddedFeedback(null);
     setExistingDeckIds({});
+    scrollOffsetRef.current = 0;
+    touchStartRef.current = null;
+    chromeTouchRef.current = false;
   }, [visible, effectiveVocabId]);
+
+  const handleChromeTouchStart = () => {
+    chromeTouchRef.current = true;
+  };
+
+  const handleSheetTouchStart = (e: GestureResponderEvent) => {
+    const canScrollDown =
+      contentHeightRef.current > viewportHeightRef.current + 12 &&
+      scrollOffsetRef.current <
+        contentHeightRef.current - viewportHeightRef.current - 12;
+    touchStartRef.current = {
+      x: e.nativeEvent.pageX,
+      y: e.nativeEvent.pageY,
+      scrollY: scrollOffsetRef.current,
+      canScrollDown,
+      onChrome: chromeTouchRef.current,
+    };
+    chromeTouchRef.current = false;
+  };
+
+  const handleSheetTouchEnd = (e: GestureResponderEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const dx = e.nativeEvent.pageX - start.x;
+    const dy = e.nativeEvent.pageY - start.y;
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+
+    if (absDx < 15 && absDy < 15) return;
+
+    if (dx <= -40 && absDx > absDy * 1.15) {
+      if (canPrevWord !== false) onPrevWord?.();
+    } else if (dx >= 40 && absDx > absDy * 1.15) {
+      if (canNextWord !== false) onNextWord?.();
+    } else if (dy <= -45 && absDy > absDx * 1.15) {
+      if (!showDeckPicker && (start.onChrome || !start.canScrollDown)) {
+        setShowDeckPicker(true);
+      }
+    } else if (dy >= 45 && absDy > absDx * 1.15) {
+      if (start.onChrome || start.scrollY <= 6) {
+        onClose();
+      }
+    }
+  };
+
+  const handleSheetTouchCancel = () => {
+    touchStartRef.current = null;
+    chromeTouchRef.current = false;
+  };
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+  };
+
+  const handleScrollLayout = (e: LayoutChangeEvent) => {
+    viewportHeightRef.current = e.nativeEvent.layout.height;
+  };
+
+  const handleContentSizeChange = (_w: number, h: number) => {
+    contentHeightRef.current = h;
+  };
 
   useEffect(() => {
     if (!visible || !showDeckPicker || !effectiveVocabId || !hasCardInDeck) return;
@@ -213,7 +245,9 @@ export function WordPopupModal({
       <View style={[styles.backdrop, { backgroundColor: theme.backdrop }]}>
         <Pressable style={styles.dismissArea} onPress={onClose} />
         <View
-          {...panResponder.panHandlers}
+          onTouchStart={handleSheetTouchStart}
+          onTouchEnd={handleSheetTouchEnd}
+          onTouchCancel={handleSheetTouchCancel}
           style={[
             styles.sheet,
             {
@@ -222,67 +256,73 @@ export function WordPopupModal({
             },
           ]}
         >
-          <View style={[styles.handle, { backgroundColor: theme.border }]} />
+          <View onTouchStart={handleChromeTouchStart}>
+            <View style={[styles.handle, { backgroundColor: theme.border }]} />
 
-          {/* Compact navigation + 4-way swipe hint */}
-          <View style={styles.navHintRow}>
-            {onPrevWord ? (
-              <TouchableOpacity
-                activeOpacity={0.7}
-                disabled={canPrevWord === false}
-                onPress={onPrevWord}
-                hitSlop={8}
-                style={[
-                  styles.navArrowBtn,
-                  {
-                    backgroundColor: theme.surfaceAlt,
-                    opacity: canPrevWord === false ? 0.35 : 1,
-                  },
-                ]}
-                accessibilityLabel="Từ bên trái"
+            {/* Compact navigation + 4-way swipe hint */}
+            <View style={styles.navHintRow}>
+              {onPrevWord ? (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  disabled={canPrevWord === false}
+                  onPress={onPrevWord}
+                  hitSlop={8}
+                  style={[
+                    styles.navArrowBtn,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      opacity: canPrevWord === false ? 0.35 : 1,
+                    },
+                  ]}
+                  accessibilityLabel="Từ bên trái"
+                >
+                  <Text style={[styles.navArrowText, { color: theme.text }]}>
+                    ‹
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.navArrowSpacer} />
+              )}
+
+              <Text
+                numberOfLines={1}
+                style={[styles.gestureHintText, { color: theme.textMuted }]}
               >
-                <Text style={[styles.navArrowText, { color: theme.text }]}>
-                  ‹
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.navArrowSpacer} />
-            )}
+                Vuốt ←/→ chuyển từ · ↑ thêm thẻ · ↓ đóng
+              </Text>
 
-            <Text
-              numberOfLines={1}
-              style={[styles.gestureHintText, { color: theme.textMuted }]}
-            >
-              Vuốt ←/→ chuyển từ · ↑ thêm thẻ · ↓ đóng
-            </Text>
-
-            {onNextWord ? (
-              <TouchableOpacity
-                activeOpacity={0.7}
-                disabled={canNextWord === false}
-                onPress={onNextWord}
-                hitSlop={8}
-                style={[
-                  styles.navArrowBtn,
-                  {
-                    backgroundColor: theme.surfaceAlt,
-                    opacity: canNextWord === false ? 0.35 : 1,
-                  },
-                ]}
-                accessibilityLabel="Từ bên phải"
-              >
-                <Text style={[styles.navArrowText, { color: theme.text }]}>
-                  ›
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.navArrowSpacer} />
-            )}
+              {onNextWord ? (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  disabled={canNextWord === false}
+                  onPress={onNextWord}
+                  hitSlop={8}
+                  style={[
+                    styles.navArrowBtn,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      opacity: canNextWord === false ? 0.35 : 1,
+                    },
+                  ]}
+                  accessibilityLabel="Từ bên phải"
+                >
+                  <Text style={[styles.navArrowText, { color: theme.text }]}>
+                    ›
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.navArrowSpacer} />
+              )}
+            </View>
           </View>
 
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
+            scrollEventThrottle={16}
+            onScroll={handleScroll}
+            onLayout={handleScrollLayout}
+            onContentSizeChange={handleContentSizeChange}
           >
             {/* Header row: Word + Audio + Close */}
             <View style={styles.headerRow}>

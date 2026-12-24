@@ -16,6 +16,8 @@ import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { getScriptLabel, radius, spacing } from '../../src/ui/theme';
 
+const ChapterSeparator = () => <View style={{ height: spacing.sm }} />;
+
 export default function BookTocScreen() {
   const { bookId } = useLocalSearchParams<{ bookId: string }>();
   const router = useRouter();
@@ -93,11 +95,19 @@ export default function BookTocScreen() {
     );
   }
 
-  const total = Math.max(book.chapter_count, chapters.length, 1);
-  const pct = Math.min(100, Math.round((book.read_chapter_count / total) * 100));
-  const scriptColors = theme.scripts[book.script] ?? theme.scripts.ja;
+  const total = Math.max(chapters.length, book.chapter_count, 1);
+  const resumeIdx = book.last_chapter_id
+    ? chapters.findIndex((c) => c.id === book.last_chapter_id)
+    : -1;
   const resumeChapter =
-    chapters.find((c) => c.id === book.last_chapter_id) ?? chapters[0] ?? null;
+    (resumeIdx >= 0 ? chapters[resumeIdx] : null) ?? chapters[0] ?? null;
+  const currentChapterNum = book.last_chapter_id
+    ? (book.last_chapter_index ?? (resumeIdx >= 0 ? resumeIdx + 1 : null))
+    : null;
+  const pct = currentChapterNum
+    ? Math.min(100, Math.round((currentChapterNum / total) * 100))
+    : 0;
+  const scriptColors = theme.scripts[book.script] ?? theme.scripts.ja;
 
   const headerCard = (
     <View
@@ -144,7 +154,9 @@ export default function BookTocScreen() {
           />
         </View>
         <Text style={[styles.progressLabel, { color: theme.textMuted }]}>
-          Tiến độ: {book.read_chapter_count}/{chapters.length} chương đã đọc ({pct}%)
+          {currentChapterNum
+            ? `Đang ở Chương ${currentChapterNum}/${chapters.length} (${pct}%)`
+            : 'Chưa bắt đầu đọc'}
         </Text>
       </View>
 
@@ -177,7 +189,7 @@ export default function BookTocScreen() {
         keyExtractor={(ch) => ch.id}
         ListHeaderComponent={headerCard}
         contentContainerStyle={styles.listContent}
-        ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
+        ItemSeparatorComponent={ChapterSeparator}
         renderItem={({ item, index }) => {
           const isCurrent = item.id === book.last_chapter_id;
           const chapterNum = item.chapter_index ?? index + 1;
@@ -247,13 +259,9 @@ export default function BookTocScreen() {
               </View>
 
               <Ionicons
-                name={
-                  item.is_read
-                    ? 'checkmark-circle'
-                    : 'chevron-forward'
-                }
+                name="chevron-forward"
                 size={20}
-                color={item.is_read ? theme.success : theme.textMuted}
+                color={theme.textMuted}
               />
             </TouchableOpacity>
           );

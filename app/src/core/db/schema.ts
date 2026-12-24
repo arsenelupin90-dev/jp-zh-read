@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   darkMode: false,
   lastSyncAt: null,
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'auto',
   bookServerUrl: '',
 };
 

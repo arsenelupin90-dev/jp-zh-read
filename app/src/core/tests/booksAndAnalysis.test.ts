@@ -5,6 +5,10 @@ import { DEFAULT_DECK_IDS } from '../db/schema';
 import {
   analyzeSentenceWithGemini,
   buildOfflineSentenceAnalysis,
+  clearGeminiModelCache,
+  discoverAvailableGeminiModels,
+  GEMINI_MODEL_OPTIONS,
+  GEMINI_PREFERRED_ORDER,
   makeSentenceAnalysisKey,
 } from '../analysis/sentenceAnalysisService';
 import {
@@ -250,23 +254,50 @@ describe('Books, Migration & Hybrid Sentence Analysis', () => {
     db.close();
   });
 
-  test('persists geminiApiKey, geminiModel, bookServerUrl settings and sentence_analyses cache', async () => {
+  test('persists geminiApiKey, geminiModel (auto default & legacy normalization), bookServerUrl settings and sentence_analyses cache', async () => {
     const db = await InMemoryDatabaseAdapter.create();
     const repo = new AppRepository(db);
     await repo.initialize();
 
+    expect(GEMINI_MODEL_OPTIONS).toEqual([
+      'auto',
+      'gemini-helium',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
+    ]);
+    expect(GEMINI_PREFERRED_ORDER[0]).toBe('gemini-helium');
+
     const defaults = await repo.getSettings();
     expect(defaults.geminiApiKey).toBe('');
-    expect(defaults.geminiModel).toBe('gemini-2.5-flash');
+    expect(defaults.geminiModel).toBe('auto');
     expect(defaults.bookServerUrl).toBe('');
+
+    // Legacy persisted values normalize to 'auto'
+    await db.runAsync(
+      "INSERT INTO settings (key, value) VALUES ('geminiModel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      ['gemini-2.5-flash']
+    );
+    expect((await repo.getSettings()).geminiModel).toBe('auto');
+
+    await db.runAsync(
+      "INSERT INTO settings (key, value) VALUES ('geminiModel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      ['gemini-2.0-flash']
+    );
+    expect((await repo.getSettings()).geminiModel).toBe('auto');
+
+    // Explicit new models are preserved
+    for (const m of ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-custom-exp']) {
+      const saved = await repo.updateSettings({ geminiModel: m });
+      expect(saved.geminiModel).toBe(m);
+    }
 
     const updated = await repo.updateSettings({
       geminiApiKey: 'AIzaTestKey123',
-      geminiModel: 'gemini-2.0-flash',
+      geminiModel: 'gemini-3.8-flash',
       bookServerUrl: '192.168.1.50:8765',
     });
     expect(updated.geminiApiKey).toBe('AIzaTestKey123');
-    expect(updated.geminiModel).toBe('gemini-2.0-flash');
+    expect(updated.geminiModel).toBe('gemini-3.8-flash');
     expect(updated.bookServerUrl).toBe('192.168.1.50:8765');
 
     const key = makeSentenceAnalysisKey('ja', '  静かな   森に  いた。 ');
@@ -344,13 +375,154 @@ describe('Books, Migration & Hybrid Sentence Analysis', () => {
     ).toBe(true);
   });
 
-  test('analyzeSentenceWithGemini strips markdown fences and falls back to gemini-2.0-flash on 404', async () => {
+  test('discoverAvailableGeminiModels filters, strips prefix, caches, and handles errors gracefully', async () => {
+    clearGeminiModelCache();
+    let calls = 0;
+    const mockFetch = jest.fn(async () => {
+      calls += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          models: [
+            { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-helium', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/text-embedding-004', supportedGenerationMethods: ['generateContent', 'embedContent'] },
+            { name: 'models/imagen-3.0', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/veo-2.0', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-2.5-flash-tts', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-native-audio', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/aqa', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/bisection-v1', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-robotics-er', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-no-gen', supportedGenerationMethods: ['countTokens'] },
+          ],
+        }),
+      } as Response;
+    });
+
+    const first = await discoverAvailableGeminiModels('key-cache-1', mockFetch as unknown as typeof fetch);
+    const second = await discoverAvailableGeminiModels('key-cache-1', mockFetch as unknown as typeof fetch);
+    expect(first).toEqual(['gemini-3.8-flash', 'gemini-helium']);
+    expect(second).toEqual(['gemini-3.8-flash', 'gemini-helium']);
+    expect(calls).toBe(1);
+
+    // Network error returns [] without throwing
+    const errFetch = jest.fn(async () => {
+      throw new Error('offline');
+    });
+    expect(await discoverAvailableGeminiModels('key-err', errFetch as unknown as typeof fetch)).toEqual([]);
+
+    // HTTP error returns [] without throwing
+    const httpErrFetch = jest.fn(async () => ({ ok: false, status: 500 } as Response));
+    expect(await discoverAvailableGeminiModels('key-500', httpErrFetch as unknown as typeof fetch)).toEqual([]);
+    clearGeminiModelCache();
+  });
+
+  test('analyzeSentenceWithGemini auto mode discovers models in priority order', async () => {
+    const makeOkAnalysis = (reading: string) =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text:
+                      '```json\n' +
+                      JSON.stringify({
+                        reading_full: reading,
+                        translation_vi: 'Tôi đã ở trong rừng.',
+                        clauses: [{ text: '僕は', role: 'Chủ đề', meaning_vi: 'Tôi' }],
+                        grammar_points: [
+                          { pattern: '〜にいた', level: 'N5', explanation: 'Đã ở tại một nơi.' },
+                        ],
+                      }) +
+                      '\n```',
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      }) as Response;
+
+    const runAutoWithModels = async (key: string, modelNames: string[]) => {
+      clearGeminiModelCache();
+      const calls: string[] = [];
+      const mockFetch = jest.fn(async (url: string | URL | Request) => {
+        const u = String(url);
+        calls.push(u);
+        if (u.includes('/v1beta/models?key=')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              models: modelNames.map((n) => ({
+                name: `models/${n}`,
+                supportedGenerationMethods: ['generateContent'],
+              })),
+            }),
+          } as Response;
+        }
+        return makeOkAnalysis('ぼくはもりのなかにいた。');
+      });
+
+      const res = await analyzeSentenceWithGemini({
+        sentenceText: '僕は森の中にいた。',
+        language: 'ja',
+        script: 'ja',
+        apiKey: key,
+        model: 'auto',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      });
+      return { calls, res };
+    };
+
+    const r1 = await runAutoWithModels('auto-k1', ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-helium']);
+    expect(r1.calls[0]).toContain('/v1beta/models?key=');
+    expect(r1.calls[1]).toContain('models/gemini-helium:generateContent');
+    expect(r1.res.source).toBe('ai');
+
+    const r2 = await runAutoWithModels('auto-k2', ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash-001']);
+    expect(r2.calls[1]).toContain('models/gemini-3.8-flash-001:generateContent');
+
+    const r3 = await runAutoWithModels('auto-k3', ['gemini-2.5-flash', 'gemini-3.5-flash-lite']);
+    expect(r3.calls[1]).toContain('models/gemini-3.5-flash-lite:generateContent');
+
+    clearGeminiModelCache();
+  });
+
+  test('analyzeSentenceWithGemini explicit model falls back on 404/400 unsupported up to 4 candidates', async () => {
+    clearGeminiModelCache();
     const calls: string[] = [];
     const mockFetch = jest.fn(async (url: string | URL | Request) => {
       const u = String(url);
       calls.push(u);
-      if (u.includes('gemini-2.5-flash')) {
+      if (u.includes('/v1beta/models?key=')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            models: [
+              { name: 'models/gemini-helium', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+            ],
+          }),
+        } as Response;
+      }
+      if (u.includes('gemini-legacy-gone')) {
         return { ok: false, status: 404 } as Response;
+      }
+      if (u.includes('gemini-helium')) {
+        return {
+          ok: false,
+          status: 400,
+          text: async () => JSON.stringify({ error: { message: 'Model not supported for generateContent' } }),
+        } as Response;
       }
       const wrapped =
         '```json\n' +
@@ -377,16 +549,53 @@ describe('Books, Migration & Hybrid Sentence Analysis', () => {
       language: 'ja',
       script: 'ja',
       apiKey: 'fake-key',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-legacy-gone',
       fetchImpl: mockFetch as unknown as typeof fetch,
     });
 
-    expect(calls.length).toBe(2);
-    expect(calls[0]).toContain('gemini-2.5-flash');
-    expect(calls[1]).toContain('gemini-2.0-flash');
+    expect(calls[0]).toContain('gemini-legacy-gone');
+    expect(calls[1]).toContain('/v1beta/models?key=');
+    expect(calls[2]).toContain('gemini-helium');
+    expect(calls[3]).toContain('gemini-3.8-flash');
     expect(result.source).toBe('ai');
     expect(result.reading_full).toBe('ぼくはもりのなかにいた。');
     expect(result.grammar_points[0].pattern).toBe('〜にいた');
+
+    // Caps total generateContent attempts at 4 when all models 404
+    clearGeminiModelCache();
+    const genCalls: string[] = [];
+    const all404Fetch = jest.fn(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes('/v1beta/models?key=')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            models: [
+              { name: 'models/gemini-helium', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-2.0-flash', supportedGenerationMethods: ['generateContent'] },
+            ],
+          }),
+        } as Response;
+      }
+      genCalls.push(u);
+      return { ok: false, status: 404 } as Response;
+    });
+
+    await expect(
+      analyzeSentenceWithGemini({
+        sentenceText: 'テスト',
+        language: 'ja',
+        script: 'ja',
+        apiKey: 'key-404',
+        model: 'gemini-explicit-404',
+        fetchImpl: all404Fetch as unknown as typeof fetch,
+      })
+    ).rejects.toThrow(/404/);
+    expect(genCalls.length).toBe(4);
 
     await expect(
       analyzeSentenceWithGemini({
@@ -396,6 +605,7 @@ describe('Books, Migration & Hybrid Sentence Analysis', () => {
         apiKey: '',
       })
     ).rejects.toThrow(/API key/i);
+    clearGeminiModelCache();
   });
 
   test('normalizeBookServerUrl, validateBookPack, and Wi-Fi/local book import work for gz & plain JSON', async () => {

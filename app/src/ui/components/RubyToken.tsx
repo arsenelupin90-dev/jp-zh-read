@@ -119,7 +119,7 @@ export const RubyToken = React.memo(function RubyToken({
       activeOpacity={0.6}
       onPress={onPress ? () => onPress(token) : undefined}
       onLongPress={onLongPress ? () => onLongPress(token) : undefined}
-      delayLongPress={360}
+      delayLongPress={320}
       hitSlop={{ top: 4, bottom: 4, left: 1, right: 1 }}
     >
       {content}

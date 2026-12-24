@@ -1334,10 +1334,13 @@ export class AppRepository {
           : DEFAULT_SETTINGS.darkMode,
       lastSyncAt: map.lastSyncAt ? map.lastSyncAt : null,
       geminiApiKey: map.geminiApiKey ?? DEFAULT_SETTINGS.geminiApiKey,
-      geminiModel:
-        map.geminiModel && map.geminiModel.trim().length > 0
-          ? map.geminiModel.trim()
-          : DEFAULT_SETTINGS.geminiModel,
+      geminiModel: (() => {
+        const raw = map.geminiModel ? map.geminiModel.trim() : '';
+        if (!raw || raw === 'gemini-2.5-flash' || raw === 'gemini-2.0-flash') {
+          return 'auto';
+        }
+        return raw;
+      })(),
       bookServerUrl: map.bookServerUrl ?? DEFAULT_SETTINGS.bookServerUrl,
     };
   }

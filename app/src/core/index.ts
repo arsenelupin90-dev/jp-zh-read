@@ -73,6 +73,9 @@ export {
 
 // Hybrid Sentence Analysis
 export {
+  GEMINI_MODEL_OPTIONS,
+  discoverAvailableGeminiModels,
+  clearGeminiModelCache,
   makeSentenceAnalysisKey,
   buildOfflineSentenceAnalysis,
   analyzeSentenceWithGemini,

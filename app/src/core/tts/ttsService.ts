@@ -214,6 +214,20 @@ export class SentenceTTSPlayer {
     }
   }
 
+  /**
+   * Synchronize player cursor to the sentence currently visible on screen
+   * while idle/paused without stopping audio or firing onSentenceChange
+   * (prevents scroll <-> TTS auto-scroll feedback loops).
+   */
+  syncVisibleIndex(index: number): void {
+    if (this.sentences.length === 0 || this.isPlaying) return;
+    const clamped = Math.max(0, Math.min(index, this.sentences.length - 1));
+    if (clamped === this.currentIndex && !this.isPaused) return;
+    this.currentIndex = clamped;
+    this.isPaused = false;
+    this.emitState();
+  }
+
   private emitState(): void {
     this.options.onStateChange?.(this.getState());
   }

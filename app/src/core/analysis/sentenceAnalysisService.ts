@@ -636,6 +636,154 @@ function normalizeAiAnalysis(raw: unknown, fallbackTranslation: string): Sentenc
   };
 }
 
+export const GEMINI_MODEL_OPTIONS = [
+  'auto',
+  'gemini-helium',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+] as const;
+
+export const GEMINI_PREFERRED_ORDER = [
+  'gemini-helium',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+] as const;
+
+const GEMINI_EXCLUDED_MODEL_RE =
+  /(embedding|imagen|veo|tts|audio|aqa|bisection|robotics)/i;
+
+const GEMINI_MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_GEMINI_CANDIDATES = 4;
+
+interface GeminiModelCacheEntry {
+  models: string[];
+  fetchedAt: number;
+}
+
+const geminiModelCache = new Map<string, GeminiModelCacheEntry>();
+
+export function clearGeminiModelCache(): void {
+  geminiModelCache.clear();
+}
+
+export async function discoverAvailableGeminiModels(
+  apiKey: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<string[]> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) return [];
+
+  const now = Date.now();
+  const cached = geminiModelCache.get(cleanKey);
+  if (cached && now - cached.fetchedAt < GEMINI_MODEL_CACHE_TTL_MS) {
+    return [...cached.models];
+  }
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+    cleanKey
+  )}`;
+
+  try {
+    const res = await fetchImpl(url, { method: 'GET' });
+    if (!res.ok) return [];
+
+    const data = (await res.json()) as {
+      models?: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+
+    const rawModels = Array.isArray(data?.models) ? data.models : [];
+    const seen = new Set<string>();
+    const discovered: string[] = [];
+
+    for (const item of rawModels) {
+      if (!item || typeof item.name !== 'string') continue;
+      const methods = Array.isArray(item.supportedGenerationMethods)
+        ? item.supportedGenerationMethods
+        : [];
+      if (!methods.includes('generateContent')) continue;
+
+      const shortName = item.name.replace(/^models\//, '').trim();
+      if (!shortName) continue;
+      if (GEMINI_EXCLUDED_MODEL_RE.test(shortName)) continue;
+      if (seen.has(shortName)) continue;
+
+      seen.add(shortName);
+      discovered.push(shortName);
+    }
+
+    geminiModelCache.set(cleanKey, { models: discovered, fetchedAt: now });
+    return [...discovered];
+  } catch {
+    return [];
+  }
+}
+
+function rankGeminiCandidates(discovered: string[]): string[] {
+  const seen = new Set<string>();
+  const ranked: string[] = [];
+
+  const push = (name: string) => {
+    const clean = name.trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    ranked.push(clean);
+  };
+
+  for (const preferred of GEMINI_PREFERRED_ORDER) {
+    for (const model of discovered) {
+      if (model.toLowerCase() === preferred.toLowerCase()) {
+        push(model);
+      }
+    }
+    for (const model of discovered) {
+      if (model.toLowerCase().startsWith(preferred.toLowerCase())) {
+        push(model);
+      }
+    }
+  }
+
+  for (const model of discovered) {
+    if (/^gemini-.*flash/i.test(model)) {
+      push(model);
+    }
+  }
+
+  for (const model of discovered) {
+    if (/^gemini-/i.test(model)) {
+      push(model);
+    }
+  }
+
+  for (const fallback of GEMINI_PREFERRED_ORDER) {
+    push(fallback);
+  }
+
+  return ranked;
+}
+
+async function isModelUnsupported400(res: Response): Promise<boolean> {
+  if (res.status !== 400) return false;
+  try {
+    const bodyText =
+      typeof res.text === 'function'
+        ? await res.text()
+        : typeof res.json === 'function'
+          ? JSON.stringify(await res.json())
+          : '';
+    return /(model.*not\s*found|not\s*supported|unsupported\s*model|unknown\s*model|does\s*not\s*exist)/i.test(
+      bodyText
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function callGeminiEndpoint(
   model: string,
   apiKey: string,
@@ -677,14 +825,50 @@ export async function analyzeSentenceWithGemini(
 
   const fetchImpl = params.fetchImpl ?? fetch;
   const prompt = buildGeminiPrompt(params);
-  let targetModel = (params.model || 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
+  const requestedModel = (params.model ?? '').trim();
+  const isAutoMode = !requestedModel || requestedModel === 'auto';
 
-  let res = await callGeminiEndpoint(targetModel, apiKey, prompt, fetchImpl);
+  let candidatesToTry: string[];
+  if (isAutoMode) {
+    const discovered = await discoverAvailableGeminiModels(apiKey, fetchImpl);
+    candidatesToTry = rankGeminiCandidates(discovered).slice(
+      0,
+      MAX_GEMINI_CANDIDATES
+    );
+  } else {
+    candidatesToTry = [requestedModel];
+  }
 
-  // Fallback once to gemini-2.0-flash if requested model returns 404
-  if (res.status === 404 && targetModel !== 'gemini-2.0-flash') {
-    targetModel = 'gemini-2.0-flash';
+  let res: Response | null = null;
+  let lastModel = candidatesToTry[0];
+  let loadedFallbackCandidates = isAutoMode;
+
+  for (let i = 0; i < candidatesToTry.length && i < MAX_GEMINI_CANDIDATES; i += 1) {
+    const targetModel = candidatesToTry[i];
+    lastModel = targetModel;
     res = await callGeminiEndpoint(targetModel, apiKey, prompt, fetchImpl);
+
+    if (res.ok) break;
+
+    const shouldFallback =
+      res.status === 404 || (await isModelUnsupported400(res));
+    if (!shouldFallback) break;
+
+    if (!loadedFallbackCandidates) {
+      loadedFallbackCandidates = true;
+      const discovered = await discoverAvailableGeminiModels(apiKey, fetchImpl);
+      const ranked = rankGeminiCandidates(discovered);
+      for (const candidate of ranked) {
+        if (candidatesToTry.length >= MAX_GEMINI_CANDIDATES) break;
+        if (!candidatesToTry.includes(candidate)) {
+          candidatesToTry.push(candidate);
+        }
+      }
+    }
+  }
+
+  if (!res) {
+    throw new Error('Không tìm thấy model Gemini khả dụng cho API key này.');
   }
 
   if (!res.ok) {
@@ -696,6 +880,11 @@ export async function analyzeSentenceWithGemini(
     if (res.status === 429) {
       throw new Error(
         'Đã vượt giới hạn lượt gọi Gemini AI (429). Vui lòng đợi một lát rồi thử lại.'
+      );
+    }
+    if (res.status === 404) {
+      throw new Error(
+        `Không tìm thấy model Gemini khả dụng (404, thử cuối: ${lastModel}). Hãy chọn "Tự động" hoặc kiểm tra API key.`
       );
     }
     if (res.status === 400) {

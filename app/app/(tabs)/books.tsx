@@ -190,7 +190,10 @@ export default function BooksScreen() {
 
   const renderBookCard = ({ item: book }: { item: BookWithProgress }) => {
     const total = Math.max(book.chapter_count, book.imported_chapter_count, 1);
-    const pct = Math.min(100, Math.round((book.read_chapter_count / total) * 100));
+    const curChapter = book.last_chapter_index;
+    const pct = curChapter
+      ? Math.min(100, Math.round((curChapter / total) * 100))
+      : 0;
     const scriptColors = theme.scripts[book.script] ?? theme.scripts.ja;
     const continueLabel = book.last_chapter_index
       ? `Đọc tiếp Chương ${book.last_chapter_index}`
@@ -260,7 +263,9 @@ export default function BooksScreen() {
             />
           </View>
           <Text style={[styles.progressText, { color: theme.textMuted }]}>
-            {book.read_chapter_count}/{book.imported_chapter_count} đã đọc ({pct}%)
+            {curChapter
+              ? `Đang đọc Chương ${curChapter}/${total} (${pct}%)`
+              : 'Chưa bắt đầu đọc'}
           </Text>
         </View>
 

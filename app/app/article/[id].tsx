@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   ListRenderItemInfo,
   StyleSheet,
@@ -64,6 +65,12 @@ interface InteractiveTokenItem {
   tokenKey: string;
 }
 
+type ReaderListItem =
+  | { kind: 'paragraph'; paragraph: Paragraph; listIndex: number }
+  | { kind: 'footer'; id: '__footer__' };
+
+const ParaSeparator = () => <View style={styles.paraGap} />;
+
 export default function ArticleReaderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -94,16 +101,21 @@ export default function ArticleReaderScreen() {
     settings.highlightMode === 'off' ? 'off' : 'level';
   const currentFontSize = DEFAULT_FONT_SIZE;
 
-  // Title & per-sentence manual translation toggles (collapsed by default)
+  // Title manual translation toggle (news only, collapsed by default)
   const [titleTransOpen, setTitleTransOpen] = useState(false);
-  const [expandedSentences, setExpandedSentences] = useState<
-    Record<number, boolean>
-  >({});
 
-  // Virtualized FlatList ref & throttled book progress tracking
-  const listRef = useRef<FlatList<Paragraph>>(null);
+  // Virtualized FlatList ref & silent book progress tracking / restore refs
+  const listRef = useRef<FlatList<ReaderListItem>>(null);
   const lastSavedParaRef = useRef<number>(-1);
   const lastSaveTimeRef = useRef<number>(0);
+  const latestVisibleParaRef = useRef<number>(-1);
+  const restoreTargetRef = useRef<number | null>(null);
+  const isRestoringRef = useRef<boolean>(false);
+  const restoreAttemptsRef = useRef<number>(0);
+  const restoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restoreDoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const articleRef = useRef<Article | null>(null);
   const repoRef = useRef(repo);
   const bumpRef = useRef(bumpDataVersion);
@@ -137,6 +149,22 @@ export default function ArticleReaderScreen() {
   const [activeSentenceIdx, setActiveSentenceIdx] = useState<number | null>(
     null
   );
+  const ttsIsPlayingRef = useRef<boolean>(false);
+  ttsIsPlayingRef.current = ttsState.isPlaying;
+
+  // Discriminated union list items (footer lives inside data to prevent premature mounting)
+  const readerItems = useMemo<ReaderListItem[]>(() => {
+    if (!article) return [];
+    const items: ReaderListItem[] = article.paragraphs.map(
+      (paragraph, listIndex) => ({
+        kind: 'paragraph',
+        paragraph,
+        listIndex,
+      })
+    );
+    items.push({ kind: 'footer', id: '__footer__' });
+    return items;
+  }, [article]);
 
   // Flatten sentences for TTS playback & indexing
   const flattened = useMemo<FlattenedSentence[]>(() => {
@@ -165,6 +193,20 @@ export default function ArticleReaderScreen() {
     }
     return map;
   }, [flattened]);
+
+  // Map paragraphListIndex -> globalIndex of its first sentence
+  const paraFirstSentenceMap = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const item of flattened) {
+      if (!map.has(item.paragraphListIndex)) {
+        map.set(item.paragraphListIndex, item.globalIndex);
+      }
+    }
+    return map;
+  }, [flattened]);
+
+  const paraFirstSentenceMapRef = useRef<Map<number, number>>(new Map());
+  paraFirstSentenceMapRef.current = paraFirstSentenceMap;
 
   // Flat list of interactive (non-punctuation) tokens in article reading order
   const interactiveTokens = useMemo<InteractiveTokenItem[]>(() => {
@@ -205,10 +247,45 @@ export default function ArticleReaderScreen() {
       ? bookChapters[currentChapterPos + 1]
       : null;
 
+  const clearRestoreTimers = useCallback(() => {
+    if (restoreTimerRef.current) {
+      clearTimeout(restoreTimerRef.current);
+      restoreTimerRef.current = null;
+    }
+    if (restoreDoneTimerRef.current) {
+      clearTimeout(restoreDoneTimerRef.current);
+      restoreDoneTimerRef.current = null;
+    }
+  }, []);
+
+  const persistBookProgress = useCallback(
+    (paraIdx: number, shouldBump: boolean = false) => {
+      const currentArticle = articleRef.current;
+      const currentRepo = repoRef.current;
+      if (!currentArticle?.book_id || !currentRepo) return;
+      if (isRestoringRef.current || paraIdx < 0) return;
+      if (paraIdx === lastSavedParaRef.current && !shouldBump) return;
+
+      lastSavedParaRef.current = paraIdx;
+      lastSaveTimeRef.current = Date.now();
+      void currentRepo
+        .updateBookProgress(currentArticle.book_id, currentArticle.id, paraIdx)
+        .then(() => {
+          if (shouldBump) {
+            bumpRef.current();
+          }
+        })
+        .catch(() => {
+          // Non-fatal progress save failure
+        });
+    },
+    []
+  );
+
   useEffect(() => {
     let active = true;
+    clearRestoreTimers();
     setTitleTransOpen(false);
-    setExpandedSentences({});
     setPopupCtx(null);
     setSelectedTokenKey(null);
     setAnalysisTarget(null);
@@ -219,6 +296,10 @@ export default function ArticleReaderScreen() {
     setBookChapters([]);
     lastSavedParaRef.current = -1;
     lastSaveTimeRef.current = 0;
+    latestVisibleParaRef.current = -1;
+    restoreTargetRef.current = null;
+    isRestoringRef.current = false;
+    restoreAttemptsRef.current = 0;
 
     if (!repo || !id) {
       setLoading(false);
@@ -230,8 +311,6 @@ export default function ArticleReaderScreen() {
     Promise.all([repo.getArticleById(String(id)), repo.getDecks()])
       .then(async ([art, deckList]) => {
         if (!active) return;
-        setArticle(art);
-        setDecks(deckList);
 
         if (art?.book_id) {
           const [book, chapters] = await Promise.all([
@@ -239,18 +318,42 @@ export default function ArticleReaderScreen() {
             repo.getBookChapters(art.book_id),
           ]);
           if (!active) return;
+
+          const isSameChapter = book?.last_chapter_id === art.id;
+          const savedPara = isSameChapter ? (book?.last_paragraph_index ?? 0) : 0;
+          const clampedTarget =
+            savedPara > 0
+              ? Math.min(savedPara, Math.max(0, art.paragraphs.length - 1))
+              : 0;
+
+          // Arm restore refs BEFORE setArticle renders the FlatList
+          if (isSameChapter && clampedTarget > 0) {
+            restoreTargetRef.current = clampedTarget;
+            isRestoringRef.current = true;
+            restoreAttemptsRef.current = 0;
+            lastSavedParaRef.current = clampedTarget;
+            latestVisibleParaRef.current = clampedTarget;
+            lastSaveTimeRef.current = Date.now();
+          } else {
+            restoreTargetRef.current = null;
+            isRestoringRef.current = false;
+            restoreAttemptsRef.current = 0;
+            lastSavedParaRef.current = 0;
+            latestVisibleParaRef.current = 0;
+            lastSaveTimeRef.current = Date.now();
+            if (!isSameChapter) {
+              await repo.updateBookProgress(art.book_id, art.id, 0);
+              bumpDataVersion();
+            }
+          }
+
           setBookInfo(book);
           setBookChapters(chapters);
-
-          // Save progress on chapter open
-          const initialPara =
-            book?.last_chapter_id === art.id
-              ? book.last_paragraph_index
-              : 0;
-          lastSavedParaRef.current = initialPara;
-          lastSaveTimeRef.current = Date.now();
-          await repo.updateBookProgress(art.book_id, art.id, initialPara);
-          bumpDataVersion();
+          setDecks(deckList);
+          setArticle(art);
+        } else {
+          setDecks(deckList);
+          setArticle(art);
         }
       })
       .catch((err) => {
@@ -262,18 +365,25 @@ export default function ArticleReaderScreen() {
       });
     return () => {
       active = false;
+      clearRestoreTimers();
     };
-  }, [repo, id, bumpDataVersion]);
+  }, [repo, id, bumpDataVersion, clearRestoreTimers]);
 
   // Configure TTS player when article loads
   useEffect(() => {
     const player = playerRef.current;
     if (!player || !article || flattened.length === 0) return;
 
+    const initialSentIdx =
+      restoreTargetRef.current !== null
+        ? (paraFirstSentenceMap.get(restoreTargetRef.current) ?? 0)
+        : 0;
+
     player.configure(
       flattened.map((item) => item.sentence.text),
       article.script,
       {
+        startIndex: initialSentIdx,
         rate: settings.defaultTtsRate,
         onSentenceChange: (idx) => {
           setActiveSentenceIdx(idx);
@@ -293,15 +403,97 @@ export default function ArticleReaderScreen() {
     return () => {
       player.stop();
     };
-  }, [article, flattened, settings.defaultTtsRate]);
+  }, [article, flattened, paraFirstSentenceMap, settings.defaultTtsRate]);
 
-  // Stop TTS on unmount
+  // Finish reading-position restore once FlatList mounts the loaded chapter
+  useEffect(() => {
+    if (
+      loading ||
+      !article ||
+      !isRestoringRef.current ||
+      restoreTargetRef.current === null
+    ) {
+      return;
+    }
+    const targetIdx = restoreTargetRef.current;
+    const raf = requestAnimationFrame(() => {
+      if (!isRestoringRef.current || restoreTargetRef.current === null) return;
+      try {
+        listRef.current?.scrollToIndex({
+          index: targetIdx,
+          animated: false,
+          viewPosition: 0,
+        });
+      } catch {
+        // onScrollToIndexFailed handles retry
+      }
+      if (restoreDoneTimerRef.current) {
+        clearTimeout(restoreDoneTimerRef.current);
+      }
+      restoreDoneTimerRef.current = setTimeout(() => {
+        if (!isRestoringRef.current || restoreTargetRef.current !== targetIdx) {
+          return;
+        }
+        isRestoringRef.current = false;
+        restoreTargetRef.current = null;
+        latestVisibleParaRef.current = targetIdx;
+        const firstSentIdx = paraFirstSentenceMapRef.current.get(targetIdx);
+        if (firstSentIdx !== undefined && !ttsIsPlayingRef.current) {
+          playerRef.current?.syncVisibleIndex(firstSentIdx);
+        }
+      }, 180);
+    });
+
+    return () => {
+      cancelAnimationFrame(raf);
+    };
+  }, [loading, article]);
+
+  // Persist book progress on app background/inactive
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        if (!isRestoringRef.current && latestVisibleParaRef.current >= 0) {
+          persistBookProgress(latestVisibleParaRef.current, false);
+        }
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [persistBookProgress]);
+
+  // Stop TTS, flush latest book reading position & bumpDataVersion on unmount
   useEffect(() => {
     const player = playerRef.current;
     return () => {
+      clearRestoreTimers();
       player?.stop();
+      const currentArticle = articleRef.current;
+      const currentRepo = repoRef.current;
+      if (currentArticle?.book_id && currentRepo) {
+        const paraIdx = latestVisibleParaRef.current;
+        if (
+          !isRestoringRef.current &&
+          paraIdx >= 0 &&
+          paraIdx !== lastSavedParaRef.current
+        ) {
+          lastSavedParaRef.current = paraIdx;
+          void currentRepo
+            .updateBookProgress(
+              currentArticle.book_id,
+              currentArticle.id,
+              paraIdx
+            )
+            .finally(() => {
+              bumpRef.current();
+            });
+        } else {
+          bumpRef.current();
+        }
+      }
     };
-  }, []);
+  }, [clearRestoreTimers]);
 
   // Safe TTS auto-scroll for virtualized FlatList
   useEffect(() => {
@@ -321,6 +513,55 @@ export default function ArticleReaderScreen() {
 
   const handleScrollToIndexFailed = useCallback(
     (info: { index: number; averageItemLength: number }) => {
+      if (isRestoringRef.current && restoreTargetRef.current !== null) {
+        const targetIdx = restoreTargetRef.current;
+        if (restoreDoneTimerRef.current) {
+          clearTimeout(restoreDoneTimerRef.current);
+          restoreDoneTimerRef.current = null;
+        }
+        const offset = Math.max(0, info.averageItemLength * targetIdx);
+        listRef.current?.scrollToOffset({ offset, animated: false });
+
+        if (restoreAttemptsRef.current >= 12) {
+          isRestoringRef.current = false;
+          restoreTargetRef.current = null;
+          latestVisibleParaRef.current = targetIdx;
+          return;
+        }
+
+        restoreAttemptsRef.current += 1;
+        if (restoreTimerRef.current) {
+          clearTimeout(restoreTimerRef.current);
+        }
+        restoreTimerRef.current = setTimeout(() => {
+          if (!isRestoringRef.current || restoreTargetRef.current !== targetIdx) {
+            return;
+          }
+          try {
+            listRef.current?.scrollToIndex({
+              index: targetIdx,
+              animated: false,
+              viewPosition: 0,
+            });
+          } catch {
+            // Triggers onScrollToIndexFailed retry
+          }
+          restoreDoneTimerRef.current = setTimeout(() => {
+            if (!isRestoringRef.current || restoreTargetRef.current !== targetIdx) {
+              return;
+            }
+            isRestoringRef.current = false;
+            restoreTargetRef.current = null;
+            latestVisibleParaRef.current = targetIdx;
+            const firstSentIdx = paraFirstSentenceMapRef.current.get(targetIdx);
+            if (firstSentIdx !== undefined && !ttsIsPlayingRef.current) {
+              playerRef.current?.syncVisibleIndex(firstSentIdx);
+            }
+          }, 180);
+        }, 80);
+        return;
+      }
+
       const offset = Math.max(0, info.averageItemLength * info.index);
       listRef.current?.scrollToOffset({ offset, animated: true });
       setTimeout(() => {
@@ -338,7 +579,21 @@ export default function ArticleReaderScreen() {
     []
   );
 
-  // Throttled book reading progress tracking via FlatList viewable items
+  const handleScrollBeginDrag = useCallback(() => {
+    if (isRestoringRef.current) {
+      clearRestoreTimers();
+      isRestoringRef.current = false;
+      restoreTargetRef.current = null;
+    }
+  }, [clearRestoreTimers]);
+
+  const handleScrollSettled = useCallback(() => {
+    if (!isRestoringRef.current && latestVisibleParaRef.current >= 0) {
+      persistBookProgress(latestVisibleParaRef.current, false);
+    }
+  }, [persistBookProgress]);
+
+  // Silent book reading progress & bottom TTS sentence sync via FlatList viewable items
   const viewabilityConfig = useRef({
     itemVisiblePercentThreshold: 30,
   }).current;
@@ -347,36 +602,47 @@ export default function ArticleReaderScreen() {
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
       const currentArticle = articleRef.current;
       const currentRepo = repoRef.current;
-      if (!currentArticle?.book_id || !currentRepo || viewableItems.length === 0) {
-        return;
+      if (!currentArticle || viewableItems.length === 0) return;
+
+      const firstParaToken = viewableItems.find((vt) => {
+        const val = vt.item as ReaderListItem | undefined;
+        return val && val.kind === 'paragraph';
+      });
+      if (!firstParaToken) return;
+
+      const paraIdx = (firstParaToken.item as Extract<
+        ReaderListItem,
+        { kind: 'paragraph' }
+      >).listIndex;
+
+      if (isRestoringRef.current) return;
+
+      latestVisibleParaRef.current = paraIdx;
+
+      // Auto-sync bottom TTS bar to first sentence of visible paragraph when idle
+      if (!ttsIsPlayingRef.current) {
+        const firstSentIdx = paraFirstSentenceMapRef.current.get(paraIdx);
+        if (firstSentIdx !== undefined) {
+          playerRef.current?.syncVisibleIndex(firstSentIdx);
+        }
       }
-      const firstVisible = viewableItems[0];
-      const paraIdx =
-        typeof firstVisible.index === 'number' ? firstVisible.index : -1;
-      if (paraIdx < 0 || paraIdx === lastSavedParaRef.current) return;
+
+      // Silently persist novel reading progress to SQLite (NO bumpDataVersion during scroll)
+      if (!currentArticle.book_id || !currentRepo) return;
+      if (paraIdx === lastSavedParaRef.current) return;
 
       const now = Date.now();
-      if (now - lastSaveTimeRef.current < 1500) return;
+      if (now - lastSaveTimeRef.current < 1000) return;
 
       lastSavedParaRef.current = paraIdx;
       lastSaveTimeRef.current = now;
       void currentRepo
         .updateBookProgress(currentArticle.book_id, currentArticle.id, paraIdx)
-        .then(() => {
-          bumpRef.current();
-        })
         .catch(() => {
           // Non-fatal progress save failure
         });
     }
   ).current;
-
-  const handleToggleSentenceTranslation = useCallback((globalIdx: number) => {
-    setExpandedSentences((prev) => ({
-      ...prev,
-      [globalIdx]: !prev[globalIdx],
-    }));
-  }, []);
 
   const handleTapToken = useCallback(
     async (token: Token, sentence: Sentence, tokenKey: string) => {
@@ -532,12 +798,6 @@ export default function ArticleReaderScreen() {
     }
   };
 
-  const handleSentenceJumpPlay = useCallback((globalIdx: number) => {
-    const player = playerRef.current;
-    if (!player) return;
-    player.jumpTo(globalIdx, true);
-  }, []);
-
   const handleToggleRead = useCallback(async () => {
     if (!repo || !article) return;
     const nextRead = !article.is_read;
@@ -554,9 +814,155 @@ export default function ArticleReaderScreen() {
     ? bookInfo?.title || article?.source_name || 'Đọc sách'
     : article?.source_name || 'Đọc báo';
 
-  const renderParagraphItem = useCallback(
-    ({ item: para }: ListRenderItemInfo<Paragraph>) => {
+  const footerContent = useMemo(() => {
+    if (!article) return null;
+    return (
+      <View style={styles.footerWrap}>
+        {/* News mark-as-read button (hidden for novels) */}
+        {!isBookChapter ? (
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => void handleToggleRead()}
+            style={[
+              styles.markReadBtn,
+              {
+                backgroundColor: article.is_read
+                  ? theme.successBg
+                  : theme.surfaceAlt,
+                borderColor: article.is_read
+                  ? theme.success + '66'
+                  : theme.border,
+              },
+            ]}
+          >
+            <Ionicons
+              name={
+                article.is_read ? 'checkmark-circle' : 'checkmark-circle-outline'
+              }
+              size={20}
+              color={article.is_read ? theme.success : theme.textSecondary}
+            />
+            <Text
+              style={[
+                styles.markReadText,
+                {
+                  color: article.is_read ? theme.success : theme.text,
+                },
+              ]}
+            >
+              {article.is_read ? 'Đã đọc bài này' : 'Đánh dấu đã đọc'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {/* Book chapter end label + navigation bar */}
+        {isBookChapter && article.book_id ? (
+          <>
+            <Text style={[styles.endChapterLabel, { color: theme.textMuted }]}>
+              {bookChapters.length > 0
+                ? `— Hết Chương ${article.chapter_index ?? currentChapterPos + 1} / ${bookChapters.length} —`
+                : `— Hết Chương ${article.chapter_index ?? 1} —`}
+            </Text>
+            <View
+              style={[
+                styles.chapterNavBar,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.borderSubtle,
+                },
+              ]}
+            >
+              <TouchableOpacity
+                activeOpacity={0.75}
+                disabled={!prevChapter}
+                onPress={() => {
+                  if (prevChapter) {
+                    router.replace(`/article/${prevChapter.id}`);
+                  }
+                }}
+                style={[
+                  styles.chapterNavBtn,
+                  { opacity: prevChapter ? 1 : 0.35 },
+                ]}
+              >
+                <Ionicons name="arrow-back" size={16} color={theme.text} />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.chapterNavText, { color: theme.text }]}
+                >
+                  Chương trước
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => {
+                  router.push(
+                    `/book/${article.book_id}` as Parameters<
+                      typeof router.push
+                    >[0]
+                  );
+                }}
+                style={[
+                  styles.chapterTocBtn,
+                  {
+                    backgroundColor: theme.primaryMuted,
+                    borderColor: theme.primary + '44',
+                  },
+                ]}
+              >
+                <Ionicons name="list-outline" size={16} color={theme.primary} />
+                <Text style={[styles.chapterNavText, { color: theme.primary }]}>
+                  Mục lục
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.75}
+                disabled={!nextChapter}
+                onPress={() => {
+                  if (nextChapter) {
+                    router.replace(`/article/${nextChapter.id}`);
+                  }
+                }}
+                style={[
+                  styles.chapterNavBtn,
+                  styles.chapterNavBtnRight,
+                  { opacity: nextChapter ? 1 : 0.35 },
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[styles.chapterNavText, { color: theme.text }]}
+                >
+                  Chương tiếp
+                </Text>
+                <Ionicons name="arrow-forward" size={16} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+          </>
+        ) : null}
+      </View>
+    );
+  }, [
+    article,
+    theme,
+    isBookChapter,
+    bookChapters.length,
+    currentChapterPos,
+    prevChapter,
+    nextChapter,
+    handleToggleRead,
+    router,
+  ]);
+
+  const renderReaderItem = useCallback(
+    ({ item }: ListRenderItemInfo<ReaderListItem>) => {
+      if (item.kind === 'footer') {
+        return footerContent;
+      }
       if (!article) return null;
+      const para = item.paragraph;
       return (
         <View
           style={[
@@ -572,7 +978,6 @@ export default function ArticleReaderScreen() {
               const gIdx =
                 sentenceIndexMap.get(`${para.index}:${sent.index}`) ?? 0;
               const isActiveTts = activeSentenceIdx === gIdx;
-              const sentTransOpen = Boolean(expandedSentences[gIdx]);
 
               return (
                 <View
@@ -610,96 +1015,6 @@ export default function ArticleReaderScreen() {
                       );
                     })}
                   </View>
-
-                  {/* Per-sentence mini toolbar */}
-                  <View style={styles.sentenceMiniBar}>
-                    <TouchableOpacity
-                      onPress={() => handleSentenceJumpPlay(gIdx)}
-                      style={styles.miniAction}
-                      hitSlop={6}
-                    >
-                      <Ionicons
-                        name={
-                          isActiveTts && ttsState.isPlaying
-                            ? 'volume-high'
-                            : 'play-circle-outline'
-                        }
-                        size={15}
-                        color={isActiveTts ? theme.primary : theme.textMuted}
-                      />
-                      <Text
-                        style={[
-                          styles.miniActionText,
-                          {
-                            color: isActiveTts
-                              ? theme.primary
-                              : theme.textMuted,
-                          },
-                        ]}
-                      >
-                        Nghe câu
-                      </Text>
-                    </TouchableOpacity>
-
-                    {sent.translation_vi ? (
-                      <TouchableOpacity
-                        onPress={() => handleToggleSentenceTranslation(gIdx)}
-                        style={styles.miniAction}
-                        hitSlop={6}
-                      >
-                        <Ionicons
-                          name={
-                            sentTransOpen ? 'chevron-up' : 'language-outline'
-                          }
-                          size={14}
-                          color={theme.textMuted}
-                        />
-                        <Text
-                          style={[
-                            styles.miniActionText,
-                            { color: theme.textMuted },
-                          ]}
-                        >
-                          {sentTransOpen ? 'Ẩn dịch câu' : 'Dịch câu'}
-                        </Text>
-                      </TouchableOpacity>
-                    ) : null}
-
-                    <TouchableOpacity
-                      onPress={() => void handleLongPressToken(sent, gIdx)}
-                      style={styles.miniAction}
-                      hitSlop={6}
-                    >
-                      <Ionicons
-                        name="analytics-outline"
-                        size={14}
-                        color={theme.textMuted}
-                      />
-                      <Text
-                        style={[
-                          styles.miniActionText,
-                          { color: theme.textMuted },
-                        ]}
-                      >
-                        Phân tích
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Per-sentence translation */}
-                  {sentTransOpen && sent.translation_vi ? (
-                    <Text
-                      style={[
-                        styles.sentTranslation,
-                        {
-                          color: theme.textSecondary,
-                          backgroundColor: theme.surfaceAlt,
-                        },
-                      ]}
-                    >
-                      {sent.translation_vi}
-                    </Text>
-                  ) : null}
                 </View>
               );
             })}
@@ -709,20 +1024,17 @@ export default function ArticleReaderScreen() {
     },
     [
       article,
+      footerContent,
       theme,
       sentenceIndexMap,
       activeSentenceIdx,
-      expandedSentences,
       showRuby,
       highlightMode,
       hiddenLevelsSet,
       selectedTokenKey,
       currentFontSize,
-      ttsState.isPlaying,
       handleTapToken,
       handleLongPressToken,
-      handleSentenceJumpPlay,
-      handleToggleSentenceTranslation,
     ]
   );
 
@@ -766,7 +1078,7 @@ export default function ArticleReaderScreen() {
         <Text style={[styles.titleOriginal, { color: theme.text }]}>
           {article.title}
         </Text>
-        {article.title_vi ? (
+        {!isBookChapter && article.title_vi ? (
           <View style={styles.titleTransWrap}>
             <TouchableOpacity
               onPress={() => setTitleTransOpen((prev) => !prev)}
@@ -820,135 +1132,6 @@ export default function ArticleReaderScreen() {
     toggleHighlightLevel,
   ]);
 
-  const listFooter = useMemo(() => {
-    if (!article) return null;
-    return (
-      <View style={styles.footerWrap}>
-        {/* Bottom mark-as-read button */}
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => void handleToggleRead()}
-          style={[
-            styles.markReadBtn,
-            {
-              backgroundColor: article.is_read
-                ? theme.successBg
-                : theme.surfaceAlt,
-              borderColor: article.is_read
-                ? theme.success + '66'
-                : theme.border,
-            },
-          ]}
-        >
-          <Ionicons
-            name={
-              article.is_read ? 'checkmark-circle' : 'checkmark-circle-outline'
-            }
-            size={20}
-            color={article.is_read ? theme.success : theme.textSecondary}
-          />
-          <Text
-            style={[
-              styles.markReadText,
-              {
-                color: article.is_read ? theme.success : theme.text,
-              },
-            ]}
-          >
-            {article.is_read
-              ? isBookChapter
-                ? 'Đã đọc chương này'
-                : 'Đã đọc bài này'
-              : isBookChapter
-                ? 'Đánh dấu đã đọc chương'
-                : 'Đánh dấu đã đọc'}
-          </Text>
-        </TouchableOpacity>
-
-        {/* Book chapter navigation bar */}
-        {isBookChapter && article.book_id ? (
-          <View
-            style={[
-              styles.chapterNavBar,
-              {
-                backgroundColor: theme.surface,
-                borderColor: theme.borderSubtle,
-              },
-            ]}
-          >
-            <TouchableOpacity
-              activeOpacity={0.75}
-              disabled={!prevChapter}
-              onPress={() => {
-                if (prevChapter) {
-                  router.replace(`/article/${prevChapter.id}`);
-                }
-              }}
-              style={[
-                styles.chapterNavBtn,
-                { opacity: prevChapter ? 1 : 0.35 },
-              ]}
-            >
-              <Ionicons name="arrow-back" size={16} color={theme.text} />
-              <Text
-                numberOfLines={1}
-                style={[styles.chapterNavText, { color: theme.text }]}
-              >
-                Chương trước
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.75}
-              onPress={() => {
-                router.push(
-                  `/book/${article.book_id}` as Parameters<typeof router.push>[0]
-                );
-              }}
-              style={[
-                styles.chapterTocBtn,
-                {
-                  backgroundColor: theme.primaryMuted,
-                  borderColor: theme.primary + '44',
-                },
-              ]}
-            >
-              <Ionicons name="list-outline" size={16} color={theme.primary} />
-              <Text
-                style={[styles.chapterNavText, { color: theme.primary }]}
-              >
-                Mục lục
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.75}
-              disabled={!nextChapter}
-              onPress={() => {
-                if (nextChapter) {
-                  router.replace(`/article/${nextChapter.id}`);
-                }
-              }}
-              style={[
-                styles.chapterNavBtn,
-                styles.chapterNavBtnRight,
-                { opacity: nextChapter ? 1 : 0.35 },
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[styles.chapterNavText, { color: theme.text }]}
-              >
-                Chương tiếp
-              </Text>
-              <Ionicons name="arrow-forward" size={16} color={theme.text} />
-            </TouchableOpacity>
-          </View>
-        ) : null}
-      </View>
-    );
-  }, [article, theme, isBookChapter, prevChapter, nextChapter, handleToggleRead, router]);
-
   if (loading) {
     return (
       <View
@@ -995,46 +1178,53 @@ export default function ArticleReaderScreen() {
       <JsStack.Screen
         options={{
           title: headerScreenTitle,
-          headerRight: () => (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => void handleToggleRead()}
-              hitSlop={8}
-              style={{ marginRight: 4 }}
-              accessibilityLabel={
-                article.is_read ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'
-              }
-            >
-              <Ionicons
-                name={
-                  article.is_read
-                    ? 'checkmark-circle'
-                    : 'checkmark-circle-outline'
-                }
-                size={24}
-                color={article.is_read ? theme.success : theme.textMuted}
-              />
-            </TouchableOpacity>
-          ),
+          headerRight: !isBookChapter
+            ? () => (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => void handleToggleRead()}
+                  hitSlop={8}
+                  style={{ marginRight: 4 }}
+                  accessibilityLabel={
+                    article.is_read ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'
+                  }
+                >
+                  <Ionicons
+                    name={
+                      article.is_read
+                        ? 'checkmark-circle'
+                        : 'checkmark-circle-outline'
+                    }
+                    size={24}
+                    color={article.is_read ? theme.success : theme.textMuted}
+                  />
+                </TouchableOpacity>
+              )
+            : undefined,
         }}
       />
 
       {/* Virtualized Paragraph Reader */}
       <FlatList
         ref={listRef}
-        data={article.paragraphs}
-        keyExtractor={(para) => `p-${para.index}`}
-        renderItem={renderParagraphItem}
+        data={readerItems}
+        keyExtractor={(item) =>
+          item.kind === 'footer' ? '__footer__' : `p-${item.paragraph.index}`
+        }
+        renderItem={renderReaderItem}
         ListHeaderComponent={listHeader}
-        ListFooterComponent={listFooter}
         contentContainerStyle={styles.scrollContent}
-        ItemSeparatorComponent={() => <View style={styles.paraGap} />}
+        ItemSeparatorComponent={ParaSeparator}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={false}
-        initialNumToRender={8}
-        maxToRenderPerBatch={8}
-        windowSize={9}
+        initialNumToRender={16}
+        maxToRenderPerBatch={20}
+        windowSize={17}
+        updateCellsBatchingPeriod={20}
         onScrollToIndexFailed={handleScrollToIndexFailed}
+        onScrollBeginDrag={handleScrollBeginDrag}
+        onMomentumScrollEnd={handleScrollSettled}
+        onScrollEndDrag={handleScrollSettled}
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
       />
@@ -1180,13 +1370,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'flex-end',
   },
-  sentenceMiniBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.md + 2,
-    marginTop: 2,
-  },
   miniAction: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1207,6 +1390,12 @@ const styles = StyleSheet.create({
   footerWrap: {
     marginTop: spacing.lg,
     gap: spacing.md,
+  },
+  endChapterLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
+    letterSpacing: 0.3,
   },
   markReadBtn: {
     flexDirection: 'row',

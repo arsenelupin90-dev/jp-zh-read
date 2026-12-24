@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import type { StorageStats } from '../../src/core';
+import { GEMINI_MODEL_OPTIONS, type StorageStats } from '../../src/core';
 import { useApp } from '../../src/ui/context/AppContext';
 import {
   formatPublishedDate,
@@ -504,15 +504,16 @@ export default function SettingsScreen() {
           Model Gemini
         </Text>
         <View style={styles.pillRow}>
-          {(['gemini-2.5-flash', 'gemini-2.0-flash'] as const).map((model) => {
+          {GEMINI_MODEL_OPTIONS.map((model) => {
             const active = settings.geminiModel === model;
+            const label = model === 'auto' ? 'Tự động' : model;
             return (
               <TouchableOpacity
                 key={model}
                 activeOpacity={0.75}
                 onPress={() => void updateSettings({ geminiModel: model })}
                 style={[
-                  styles.speedPill,
+                  styles.modelPill,
                   {
                     backgroundColor: active
                       ? theme.primaryMuted
@@ -527,12 +528,17 @@ export default function SettingsScreen() {
                     { color: active ? theme.primary : theme.textSecondary },
                   ]}
                 >
-                  {model}
+                  {label}
                 </Text>
               </TouchableOpacity>
             );
           })}
         </View>
+        <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+          Chế độ Tự động sẽ hỏi trực tiếp Gemini API để chọn model khả dụng tốt
+          nhất cho key của bạn (ưu tiên gemini-helium → gemini-3.8-flash →
+          gemini-3.5-flash-lite).
+        </Text>
       </View>
 
       {/* Offline Storage Stats */}
@@ -729,6 +735,13 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     borderRadius: radius.md,
     borderWidth: 1,
+  },
+  modelPill: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
   },
   optionPillText: {
     fontSize: 13,

@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  GestureResponderEvent,
   Modal,
-  PanResponder,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -63,28 +65,62 @@ export function SentenceAnalysisModal({
   onOpenSettings,
 }: SentenceAnalysisModalProps) {
   const [speaking, setSpeaking] = useState(false);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  // Swipe-down gesture attached to the handle/header bar so the ScrollView stays fluid
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, g) =>
-        g.dy > 14 && Math.abs(g.dy) > Math.abs(g.dx),
-      onPanResponderRelease: (_, g) => {
-        if (g.dy > 50) {
-          onCloseRef.current();
-        }
-      },
-    })
-  ).current;
+  const scrollOffsetRef = useRef(0);
+  const headerTouchRef = useRef(false);
+  const touchStartRef = useRef<{
+    x: number;
+    y: number;
+    scrollY: number;
+    onHeader: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!visible) {
       setSpeaking(false);
+      scrollOffsetRef.current = 0;
+      touchStartRef.current = null;
+      headerTouchRef.current = false;
     }
   }, [visible]);
+
+  const handleHeaderTouchStart = () => {
+    headerTouchRef.current = true;
+  };
+
+  const handleSheetTouchStart = (e: GestureResponderEvent) => {
+    const { pageX, pageY } = e.nativeEvent;
+    touchStartRef.current = {
+      x: pageX,
+      y: pageY,
+      scrollY: scrollOffsetRef.current,
+      onHeader: headerTouchRef.current,
+    };
+    headerTouchRef.current = false;
+  };
+
+  const handleSheetTouchEnd = (e: GestureResponderEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const dx = e.nativeEvent.pageX - start.x;
+    const dy = e.nativeEvent.pageY - start.y;
+    if (
+      dy >= 50 &&
+      Math.abs(dy) > Math.abs(dx) * 1.15 &&
+      (start.onHeader || start.scrollY <= 6)
+    ) {
+      onClose();
+    }
+  };
+
+  const handleSheetTouchCancel = () => {
+    touchStartRef.current = null;
+    headerTouchRef.current = false;
+  };
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+  };
 
   if (!target) return null;
 
@@ -136,6 +172,9 @@ export function SentenceAnalysisModal({
       <View style={[styles.backdrop, { backgroundColor: theme.backdrop }]}>
         <Pressable style={styles.dismissArea} onPress={onClose} />
         <View
+          onTouchStart={handleSheetTouchStart}
+          onTouchEnd={handleSheetTouchEnd}
+          onTouchCancel={handleSheetTouchCancel}
           style={[
             styles.sheet,
             {
@@ -145,8 +184,11 @@ export function SentenceAnalysisModal({
           ]}
         >
           {/* Handle + Header (swipe down to close) */}
-          <View {...panResponder.panHandlers} style={styles.headerArea}>
+          <View onTouchStart={handleHeaderTouchStart} style={styles.headerArea}>
             <View style={[styles.handle, { backgroundColor: theme.border }]} />
+            <Text style={[styles.swipeHint, { color: theme.textMuted }]}>
+              Vuốt xuống để đóng
+            </Text>
             <View style={styles.headerRow}>
               <View style={styles.headerLeft}>
                 <Text style={[styles.headerTitle, { color: theme.text }]}>
@@ -178,6 +220,8 @@ export function SentenceAnalysisModal({
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
+            scrollEventThrottle={16}
+            onScroll={handleScroll}
           >
             {/* Quote Card with left accent bar */}
             <View
@@ -489,7 +533,13 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     alignSelf: 'center',
-    marginBottom: spacing.sm,
+    marginBottom: 4,
+  },
+  swipeHint: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    textAlign: 'center',
+    marginBottom: spacing.xs + 2,
   },
   headerRow: {
     flexDirection: 'row',
