@@ -48,6 +48,7 @@ import {
   getScriptLabel,
   radius,
   spacing,
+  ThemeColors,
 } from '../../src/ui/theme';
 
 const DEFAULT_FONT_SIZE = 20;
@@ -59,9 +60,10 @@ interface FlattenedSentence {
   sentence: Sentence;
 }
 
-interface InteractiveTokenItem {
-  token: Token;
-  sentence: Sentence;
+interface SelectedTokenPos {
+  paraListIdx: number;
+  sentIdx: number;
+  tokIdx: number;
   tokenKey: string;
 }
 
@@ -70,6 +72,212 @@ type ReaderListItem =
   | { kind: 'footer'; id: '__footer__' };
 
 const ParaSeparator = () => <View style={styles.paraGap} />;
+
+/** O(1) neighbor lookup for word-popup left/right swipe without allocating a 20k-item array. */
+function findAdjacentInteractiveToken(
+  paragraphs: Paragraph[],
+  pos: SelectedTokenPos,
+  delta: -1 | 1
+): { token: Token; sentence: Sentence; pos: SelectedTokenPos } | null {
+  let pIdx = pos.paraListIdx;
+  let sIdx = pos.sentIdx;
+  let tIdx = pos.tokIdx + delta;
+
+  while (pIdx >= 0 && pIdx < paragraphs.length) {
+    const para = paragraphs[pIdx];
+    const sents = para.sentences;
+    while (sIdx >= 0 && sIdx < sents.length) {
+      const sent = sents[sIdx];
+      const toks = sent.tokens;
+      while (tIdx >= 0 && tIdx < toks.length) {
+        const tok = toks[tIdx];
+        if (!tok.p && tok.s.trim()) {
+          return {
+            token: tok,
+            sentence: sent,
+            pos: {
+              paraListIdx: pIdx,
+              sentIdx: sIdx,
+              tokIdx: tIdx,
+              tokenKey: `${para.index}:${sent.index}:${tIdx}`,
+            },
+          };
+        }
+        tIdx += delta;
+      }
+      sIdx += delta;
+      if (sIdx >= 0 && sIdx < sents.length) {
+        tIdx = delta > 0 ? 0 : sents[sIdx].tokens.length - 1;
+      }
+    }
+    pIdx += delta;
+    if (pIdx >= 0 && pIdx < paragraphs.length) {
+      const nextSents = paragraphs[pIdx].sentences;
+      sIdx = delta > 0 ? 0 : nextSents.length - 1;
+      if (sIdx >= 0 && sIdx < nextSents.length) {
+        tIdx = delta > 0 ? 0 : nextSents[sIdx].tokens.length - 1;
+      }
+    }
+  }
+  return null;
+}
+
+interface ParagraphCardProps {
+  paragraph: Paragraph;
+  paraListIdx: number;
+  theme: ThemeColors;
+  showRuby: boolean;
+  highlightMode: HighlightMode;
+  hiddenLevels: ReadonlySet<string>;
+  fontSize: number;
+  selectedTokenKey: string | null;
+  activeSentenceIdx: number | null;
+  paraFirstSentenceIndex: number;
+  onPressToken: (
+    token: Token,
+    sentence: Sentence,
+    tokenKey: string,
+    paraListIdx: number,
+    sentIdx: number,
+    tokIdx: number
+  ) => void;
+  onLongPressSentence: (sentence: Sentence, globalIdx: number) => void;
+}
+
+const ParagraphCard = React.memo(function ParagraphCard({
+  paragraph,
+  paraListIdx,
+  theme,
+  showRuby,
+  highlightMode,
+  hiddenLevels,
+  fontSize,
+  selectedTokenKey,
+  activeSentenceIdx,
+  paraFirstSentenceIndex,
+  onPressToken,
+  onLongPressSentence,
+}: ParagraphCardProps) {
+  return (
+    <View
+      style={[
+        styles.paragraphCard,
+        {
+          backgroundColor: theme.readerSurface,
+          borderColor: theme.borderSubtle,
+        },
+      ]}
+    >
+      <View style={styles.sentencesCol}>
+        {paragraph.sentences.map((sent, sIdx) => {
+          const gIdx = paraFirstSentenceIndex + sIdx;
+          const isActiveTts = activeSentenceIdx === gIdx;
+
+          return (
+            <View
+              key={`s-${paragraph.index}-${sent.index}`}
+              style={[
+                styles.sentenceBlock,
+                isActiveTts && {
+                  backgroundColor: theme.activeSentenceBg,
+                  borderLeftColor: theme.activeSentenceBorder,
+                  borderLeftWidth: 3,
+                  paddingLeft: spacing.sm,
+                },
+              ]}
+            >
+              <View style={styles.tokensFlow}>
+                {sent.tokens.map((tok, tIdx) => {
+                  const tokenKey = `${paragraph.index}:${sent.index}:${tIdx}`;
+                  return (
+                    <RubyToken
+                      key={tokenKey}
+                      token={tok}
+                      theme={theme}
+                      showRuby={showRuby}
+                      highlightMode={highlightMode}
+                      hiddenLevels={hiddenLevels}
+                      selected={selectedTokenKey === tokenKey}
+                      fontSize={fontSize}
+                      tokenKey={tokenKey}
+                      sentence={sent}
+                      sentenceGlobalIndex={gIdx}
+                      paraListIdx={paraListIdx}
+                      sentIdx={sIdx}
+                      tokIdx={tIdx}
+                      onPressToken={onPressToken}
+                      onLongPressSentence={onLongPressSentence}
+                    />
+                  );
+                })}
+              </View>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+});
+
+interface IsolatedTTSBarProps {
+  theme: ThemeColors;
+  player: SentenceTTSPlayer;
+  initialRate: number;
+  subscribe: (listener: (state: TTSPlayerState) => void) => () => void;
+  onStopComplete: () => void;
+}
+
+/** Isolates high-frequency TTS index updates so silent scrolling never re-renders the reader FlatList. */
+const IsolatedTTSBar = React.memo(function IsolatedTTSBar({
+  theme,
+  player,
+  initialRate,
+  subscribe,
+  onStopComplete,
+}: IsolatedTTSBarProps) {
+  const [ttsState, setTtsState] = useState<TTSPlayerState>(() => ({
+    ...player.getState(),
+    rate: player.getState().rate || initialRate,
+  }));
+
+  useEffect(() => {
+    setTtsState(player.getState());
+    return subscribe((next) => {
+      setTtsState(next);
+    });
+  }, [player, subscribe]);
+
+  const handlePlayPause = useCallback(() => {
+    if (player.getState().isPlaying) {
+      player.pause();
+    } else {
+      player.play();
+    }
+  }, [player]);
+
+  const handlePrev = useCallback(() => player.prev(), [player]);
+  const handleNext = useCallback(() => player.next(), [player]);
+  const handleStop = useCallback(() => {
+    player.stop();
+    onStopComplete();
+  }, [player, onStopComplete]);
+  const handleSelectRate = useCallback(
+    (rate: number) => player.setRate(rate),
+    [player]
+  );
+
+  return (
+    <TTSPlayerBar
+      theme={theme}
+      playerState={ttsState}
+      onPlayPause={handlePlayPause}
+      onPrev={handlePrev}
+      onNext={handleNext}
+      onStop={handleStop}
+      onSelectRate={handleSelectRate}
+    />
+  );
+});
 
 export default function ArticleReaderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -123,9 +331,14 @@ export default function ArticleReaderScreen() {
   repoRef.current = repo;
   bumpRef.current = bumpDataVersion;
 
-  // Word popup state
+  // In-memory chapter vocab cache for 0ms synchronous tap & swipe lookup
+  const vocabCacheRef = useRef<Map<string, VocabEntry>>(new Map());
+  const selectedTokenKeyRef = useRef<string | null>(null);
+
+  // Word popup state (lightweight position instead of 20k token array)
   const [popupCtx, setPopupCtx] = useState<WordPopupContext | null>(null);
-  const [selectedTokenKey, setSelectedTokenKey] = useState<string | null>(null);
+  const [selectedPos, setSelectedPos] = useState<SelectedTokenPos | null>(null);
+  selectedTokenKeyRef.current = selectedPos?.tokenKey ?? null;
 
   // Hybrid sentence analysis modal state
   const [analysisTarget, setAnalysisTarget] =
@@ -133,24 +346,30 @@ export default function ArticleReaderScreen() {
   const [analysisData, setAnalysisData] = useState<SentenceAnalysis | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const analysisIdxRef = useRef<number>(-1);
+  const analysisRequestIdRef = useRef<number>(0);
 
-  // Offline TTS player state
+  // Offline TTS player (state isolated inside IsolatedTTSBar so silent scroll causes 0 FlatList re-renders)
   const playerRef = useRef<SentenceTTSPlayer | null>(null);
   if (!playerRef.current) {
     playerRef.current = new SentenceTTSPlayer();
   }
-  const [ttsState, setTtsState] = useState<TTSPlayerState>({
-    isPlaying: false,
-    isPaused: false,
-    currentIndex: 0,
-    totalSentences: 0,
-    rate: settings.defaultTtsRate,
-  });
+  const ttsListenersRef = useRef<Set<(state: TTSPlayerState) => void>>(new Set());
+  const ttsIsPlayingRef = useRef<boolean>(false);
+  const ttsRateRef = useRef<number>(settings.defaultTtsRate);
   const [activeSentenceIdx, setActiveSentenceIdx] = useState<number | null>(
     null
   );
-  const ttsIsPlayingRef = useRef<boolean>(false);
-  ttsIsPlayingRef.current = ttsState.isPlaying;
+
+  const subscribeTts = useCallback(
+    (listener: (state: TTSPlayerState) => void) => {
+      ttsListenersRef.current.add(listener);
+      return () => {
+        ttsListenersRef.current.delete(listener);
+      };
+    },
+    []
+  );
 
   // Discriminated union list items (footer lives inside data to prevent premature mounting)
   const readerItems = useMemo<ReaderListItem[]>(() => {
@@ -166,12 +385,24 @@ export default function ArticleReaderScreen() {
     return items;
   }, [article]);
 
-  // Flatten sentences for TTS playback & indexing
-  const flattened = useMemo<FlattenedSentence[]>(() => {
-    if (!article) return [];
+  // Flatten sentences for TTS playback & O(1) paragraph-to-sentence offset lookup
+  const { flattened, paraFirstSentenceIndices, paraFirstSentenceMap } = useMemo(() => {
     const list: FlattenedSentence[] = [];
+    const indices: number[] = [];
+    const map = new Map<number, number>();
+    if (!article) {
+      return {
+        flattened: list,
+        paraFirstSentenceIndices: indices,
+        paraFirstSentenceMap: map,
+      };
+    }
     let g = 0;
     article.paragraphs.forEach((p, listIdx) => {
+      indices.push(g);
+      if (p.sentences.length > 0) {
+        map.set(listIdx, g);
+      }
       for (const s of p.sentences) {
         list.push({
           globalIndex: g,
@@ -182,58 +413,36 @@ export default function ArticleReaderScreen() {
         g += 1;
       }
     });
-    return list;
+    return {
+      flattened: list,
+      paraFirstSentenceIndices: indices,
+      paraFirstSentenceMap: map,
+    };
   }, [article]);
-
-  // Map (paragraphIndex, sentenceIndex) -> globalIndex
-  const sentenceIndexMap = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const item of flattened) {
-      map.set(`${item.paragraphIndex}:${item.sentence.index}`, item.globalIndex);
-    }
-    return map;
-  }, [flattened]);
-
-  // Map paragraphListIndex -> globalIndex of its first sentence
-  const paraFirstSentenceMap = useMemo(() => {
-    const map = new Map<number, number>();
-    for (const item of flattened) {
-      if (!map.has(item.paragraphListIndex)) {
-        map.set(item.paragraphListIndex, item.globalIndex);
-      }
-    }
-    return map;
-  }, [flattened]);
 
   const paraFirstSentenceMapRef = useRef<Map<number, number>>(new Map());
   paraFirstSentenceMapRef.current = paraFirstSentenceMap;
+  const flattenedRef = useRef<FlattenedSentence[]>([]);
+  flattenedRef.current = flattened;
 
-  // Flat list of interactive (non-punctuation) tokens in article reading order
-  const interactiveTokens = useMemo<InteractiveTokenItem[]>(() => {
-    if (!article) return [];
-    const list: InteractiveTokenItem[] = [];
-    for (const para of article.paragraphs) {
-      for (const sent of para.sentences) {
-        sent.tokens.forEach((tok, tIdx) => {
-          if (!tok.p && tok.s.trim()) {
-            list.push({
-              token: tok,
-              sentence: sent,
-              tokenKey: `${para.index}:${sent.index}:${tIdx}`,
-            });
-          }
-        });
-      }
-    }
-    return list;
-  }, [article]);
+  const activeTtsParaListIdx = useMemo(() => {
+    if (activeSentenceIdx === null) return -1;
+    return flattened[activeSentenceIdx]?.paragraphListIndex ?? -1;
+  }, [activeSentenceIdx, flattened]);
 
-  const selectedTokenIndex = useMemo(() => {
-    if (!selectedTokenKey) return -1;
-    return interactiveTokens.findIndex(
-      (item) => item.tokenKey === selectedTokenKey
+  const canPrevWord = useMemo(() => {
+    if (!article || !selectedPos) return false;
+    return Boolean(
+      findAdjacentInteractiveToken(article.paragraphs, selectedPos, -1)
     );
-  }, [interactiveTokens, selectedTokenKey]);
+  }, [article, selectedPos]);
+
+  const canNextWord = useMemo(() => {
+    if (!article || !selectedPos) return false;
+    return Boolean(
+      findAdjacentInteractiveToken(article.paragraphs, selectedPos, 1)
+    );
+  }, [article, selectedPos]);
 
   const currentChapterPos = useMemo(() => {
     if (!article?.book_id || bookChapters.length === 0) return -1;
@@ -285,13 +494,16 @@ export default function ArticleReaderScreen() {
   useEffect(() => {
     let active = true;
     clearRestoreTimers();
+    vocabCacheRef.current.clear();
     setTitleTransOpen(false);
     setPopupCtx(null);
-    setSelectedTokenKey(null);
+    setSelectedPos(null);
     setAnalysisTarget(null);
     setAnalysisData(null);
     setAiError(null);
     setAiLoading(false);
+    analysisIdxRef.current = -1;
+    analysisRequestIdRef.current += 1;
     setBookInfo(null);
     setBookChapters([]);
     lastSavedParaRef.current = -1;
@@ -313,9 +525,10 @@ export default function ArticleReaderScreen() {
         if (!active) return;
 
         if (art?.book_id) {
+          // Use lightweight summaries so opening a chapter of a 48-chapter novel avoids parsing 50 MB JSON
           const [book, chapters] = await Promise.all([
             repo.getBookById(art.book_id),
-            repo.getBookChapters(art.book_id),
+            repo.getBookChapterSummaries(art.book_id),
           ]);
           if (!active) return;
 
@@ -355,6 +568,34 @@ export default function ArticleReaderScreen() {
           setDecks(deckList);
           setArticle(art);
         }
+
+        // Non-blocking background preload of all chapter vocab into RAM for 0ms synchronous lookup
+        if (art) {
+          const vids: string[] = [];
+          for (const para of art.paragraphs) {
+            for (const sent of para.sentences) {
+              for (const tok of sent.tokens) {
+                if (!tok.p && tok.vid) {
+                  vids.push(tok.vid);
+                }
+              }
+            }
+          }
+          if (vids.length > 0) {
+            void repo
+              .getVocabByIds(vids)
+              .then((map) => {
+                if (!active) return;
+                const cache = vocabCacheRef.current;
+                for (const [k, v] of Object.entries(map)) {
+                  cache.set(k, v);
+                }
+              })
+              .catch(() => {
+                // Non-fatal; individual tap falls back to getVocabById
+              });
+          }
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -389,7 +630,11 @@ export default function ArticleReaderScreen() {
           setActiveSentenceIdx(idx);
         },
         onStateChange: (state) => {
-          setTtsState(state);
+          ttsIsPlayingRef.current = state.isPlaying;
+          ttsRateRef.current = state.rate;
+          for (const listener of ttsListenersRef.current) {
+            listener(state);
+          }
           if (!state.isPlaying && !state.isPaused && state.currentIndex === 0) {
             setActiveSentenceIdx(null);
           }
@@ -644,42 +889,69 @@ export default function ArticleReaderScreen() {
     }
   ).current;
 
+  // 0ms synchronous word lookup from in-memory chapter vocab cache (falls back to SQLite if cache still warming)
   const handleTapToken = useCallback(
-    async (token: Token, sentence: Sentence, tokenKey: string) => {
-      if (!article || !repo || token.p) return;
-      setSelectedTokenKey(tokenKey);
+    (
+      token: Token,
+      sentence: Sentence,
+      tokenKey: string,
+      paraListIdx: number,
+      sentIdx: number,
+      tokIdx: number
+    ) => {
+      const currentArticle = articleRef.current;
+      if (!currentArticle || token.p) return;
 
-      let vocab: VocabEntry | null = null;
+      const nextPos: SelectedTokenPos = { paraListIdx, sentIdx, tokIdx, tokenKey };
+      setSelectedPos(nextPos);
+      selectedTokenKeyRef.current = tokenKey;
+
       const vid = token.vid;
-      if (vid) {
-        const fetched = await repo.getVocabById(vid);
-        if (fetched) {
-          vocab = fetched;
-        }
-      }
+      const cachedVocab = vid ? (vocabCacheRef.current.get(vid) ?? null) : null;
 
       setPopupCtx({
         token,
         vocabId: vid,
-        vocab,
-        language: article.language,
-        script: article.script,
+        vocab: cachedVocab,
+        language: currentArticle.language,
+        script: currentArticle.script,
         sentenceText: sentence.text,
         sentenceTranslationVi: sentence.translation_vi,
-        articleId: article.id,
-        articleTitle: `${article.source_name} — ${article.title}`,
+        articleId: currentArticle.id,
+        articleTitle: `${currentArticle.source_name} — ${currentArticle.title}`,
       });
+
+      if (vid && !cachedVocab && repoRef.current) {
+        void repoRef.current
+          .getVocabById(vid)
+          .then((fetched) => {
+            if (!fetched) return;
+            vocabCacheRef.current.set(vid, fetched);
+            if (selectedTokenKeyRef.current !== tokenKey) return;
+            setPopupCtx((prev) =>
+              prev && prev.vocabId === vid ? { ...prev, vocab: fetched } : prev
+            );
+          })
+          .catch(() => {
+            // Non-fatal fallback miss
+          });
+      }
     },
-    [article, repo]
+    []
   );
 
-  const handleLongPressToken = useCallback(
+  const handleLongPressSentence = useCallback(
     async (sentence: Sentence, globalIdx: number) => {
-      if (!article || !repo) return;
+      const currentArticle = articleRef.current;
+      const currentRepo = repoRef.current;
+      if (!currentArticle || !currentRepo) return;
       const sentenceKey = makeSentenceAnalysisKey(
-        article.language,
+        currentArticle.language,
         sentence.text
       );
+
+      analysisIdxRef.current = globalIdx;
+      const reqId = ++analysisRequestIdRef.current;
 
       setAiError(null);
       setAiLoading(false);
@@ -687,33 +959,28 @@ export default function ArticleReaderScreen() {
         sentenceNumber: globalIdx + 1,
         sentenceText: sentence.text,
         sentenceKey,
-        language: article.language,
-        script: article.script,
+        language: currentArticle.language,
+        script: currentArticle.script,
         existingTranslationVi: sentence.translation_vi,
       });
 
-      // 1. Check permanent SQLite cache first
-      const cached = await repo.getSentenceAnalysis(sentenceKey);
-      if (cached) {
+      // Immediately show pre-baked or offline analysis so swiping feels 0ms instant
+      const immediate =
+        sentence.analysis ??
+        buildOfflineSentenceAnalysis(
+          sentence,
+          currentArticle.language,
+          currentArticle.script
+        );
+      setAnalysisData(immediate);
+
+      // Then upgrade from permanent SQLite cache (e.g. saved Gemini AI result) if still current
+      const cached = await currentRepo.getSentenceAnalysis(sentenceKey);
+      if (cached && reqId === analysisRequestIdRef.current) {
         setAnalysisData(cached);
-        return;
       }
-
-      // 2. Fallback to pre-baked sentence.analysis from pack if available
-      if (sentence.analysis) {
-        setAnalysisData(sentence.analysis);
-        return;
-      }
-
-      // 3. Instant 0-network offline heuristic fallback
-      const offline = buildOfflineSentenceAnalysis(
-        sentence,
-        article.language,
-        article.script
-      );
-      setAnalysisData(offline);
     },
-    [article, repo]
+    []
   );
 
   const handleRunAiAnalysis = useCallback(async () => {
@@ -748,55 +1015,128 @@ export default function ArticleReaderScreen() {
     }
   }, [analysisTarget, repo, settings.geminiApiKey, settings.geminiModel]);
 
-  const handleAddToDeck = async (
-    deckId: string,
-    ctx: WordPopupContext
-  ): Promise<boolean> => {
-    if (!repo) return false;
+  const handleAddToDeck = useCallback(
+    async (deckId: string, ctx: WordPopupContext): Promise<boolean> => {
+      const currentRepo = repoRef.current;
+      if (!currentRepo) return false;
 
-    if (ctx.vocab && ctx.vocabId) {
-      await repo.createCardFromVocab(deckId, ctx.vocabId, ctx.vocab, {
-        script: ctx.script,
-        frontWord: ctx.token?.s || ctx.vocab.lemma,
-        exampleSentence: ctx.sentenceText,
-        exampleTranslationVi: ctx.sentenceTranslationVi,
-        sourceArticleId: ctx.articleId,
-        sourceArticleTitle: ctx.articleTitle,
-      });
-    } else if (ctx.token) {
-      await repo.createCard({
-        deckId,
-        vocabId: ctx.vocabId ?? null,
-        language: ctx.language,
-        script: ctx.script,
-        frontWord: ctx.token.s,
-        reading: ctx.token.r,
-        level: ctx.token.lvl,
-        exampleSentence: ctx.sentenceText,
-        exampleTranslationVi: ctx.sentenceTranslationVi,
-        sourceArticleId: ctx.articleId,
-        sourceArticleTitle: ctx.articleTitle,
-      });
-      if (ctx.vocabId) {
-        await setWordStatus(ctx.vocabId, 'learning');
+      if (ctx.vocab && ctx.vocabId) {
+        await currentRepo.createCardFromVocab(deckId, ctx.vocabId, ctx.vocab, {
+          script: ctx.script,
+          frontWord: ctx.token?.s || ctx.vocab.lemma,
+          exampleSentence: ctx.sentenceText,
+          exampleTranslationVi: ctx.sentenceTranslationVi,
+          sourceArticleId: ctx.articleId,
+          sourceArticleTitle: ctx.articleTitle,
+        });
+      } else if (ctx.token) {
+        await currentRepo.createCard({
+          deckId,
+          vocabId: ctx.vocabId ?? null,
+          language: ctx.language,
+          script: ctx.script,
+          frontWord: ctx.token.s,
+          reading: ctx.token.r,
+          level: ctx.token.lvl,
+          exampleSentence: ctx.sentenceText,
+          exampleTranslationVi: ctx.sentenceTranslationVi,
+          sourceArticleId: ctx.articleId,
+          sourceArticleTitle: ctx.articleTitle,
+        });
+        if (ctx.vocabId) {
+          await setWordStatus(ctx.vocabId, 'learning');
+        }
+      } else {
+        return false;
       }
-    } else {
-      return false;
-    }
 
-    bumpDataVersion();
-    return true;
-  };
+      bumpRef.current();
+      return true;
+    },
+    [setWordStatus]
+  );
 
-  const handlePlayPause = () => {
-    const player = playerRef.current;
-    if (!player) return;
-    if (ttsState.isPlaying) {
-      player.pause();
-    } else {
-      player.play();
+  const handleHasCardInDeck = useCallback(
+    (deckId: string, vocabId: string) => {
+      const currentRepo = repoRef.current;
+      if (!currentRepo) return Promise.resolve(false);
+      return currentRepo.hasCardForWord(deckId, vocabId);
+    },
+    []
+  );
+
+  const handleCloseWordPopup = useCallback(() => {
+    setPopupCtx(null);
+    setSelectedPos(null);
+  }, []);
+
+  const selectedPosRef = useRef<SelectedTokenPos | null>(null);
+  selectedPosRef.current = selectedPos;
+
+  const handlePrevWord = useCallback(() => {
+    const currentArticle = articleRef.current;
+    const pos = selectedPosRef.current;
+    if (!currentArticle || !pos) return;
+    const adj = findAdjacentInteractiveToken(currentArticle.paragraphs, pos, -1);
+    if (adj) {
+      handleTapToken(
+        adj.token,
+        adj.sentence,
+        adj.pos.tokenKey,
+        adj.pos.paraListIdx,
+        adj.pos.sentIdx,
+        adj.pos.tokIdx
+      );
     }
-  };
+  }, [handleTapToken]);
+
+  const handleNextWord = useCallback(() => {
+    const currentArticle = articleRef.current;
+    const pos = selectedPosRef.current;
+    if (!currentArticle || !pos) return;
+    const adj = findAdjacentInteractiveToken(currentArticle.paragraphs, pos, 1);
+    if (adj) {
+      handleTapToken(
+        adj.token,
+        adj.sentence,
+        adj.pos.tokenKey,
+        adj.pos.paraListIdx,
+        adj.pos.sentIdx,
+        adj.pos.tokIdx
+      );
+    }
+  }, [handleTapToken]);
+
+  const handleCloseAnalysisModal = useCallback(() => {
+    analysisIdxRef.current = -1;
+    analysisRequestIdRef.current += 1;
+    setAnalysisTarget(null);
+    setAnalysisData(null);
+    setAiError(null);
+    setAiLoading(false);
+  }, []);
+
+  const handlePrevSentence = useCallback(() => {
+    const idx = analysisIdxRef.current;
+    if (idx > 0 && flattenedRef.current[idx - 1]) {
+      void handleLongPressSentence(flattenedRef.current[idx - 1].sentence, idx - 1);
+    }
+  }, [handleLongPressSentence]);
+
+  const handleNextSentence = useCallback(() => {
+    const idx = analysisIdxRef.current;
+    if (idx >= 0 && idx < flattenedRef.current.length - 1) {
+      void handleLongPressSentence(flattenedRef.current[idx + 1].sentence, idx + 1);
+    }
+  }, [handleLongPressSentence]);
+
+  const handleOpenSettings = useCallback(() => {
+    router.push('/(tabs)/settings');
+  }, [router]);
+
+  const handleStopComplete = useCallback(() => {
+    setActiveSentenceIdx(null);
+  }, []);
 
   const handleToggleRead = useCallback(async () => {
     if (!repo || !article) return;
@@ -956,86 +1296,56 @@ export default function ArticleReaderScreen() {
     router,
   ]);
 
+  const selectedParaListIdx = selectedPos?.paraListIdx ?? -1;
+  const selectedTokenKey = selectedPos?.tokenKey ?? null;
+
   const renderReaderItem = useCallback(
     ({ item }: ListRenderItemInfo<ReaderListItem>) => {
       if (item.kind === 'footer') {
         return footerContent;
       }
-      if (!article) return null;
-      const para = item.paragraph;
       return (
-        <View
-          style={[
-            styles.paragraphCard,
-            {
-              backgroundColor: theme.readerSurface,
-              borderColor: theme.borderSubtle,
-            },
-          ]}
-        >
-          <View style={styles.sentencesCol}>
-            {para.sentences.map((sent) => {
-              const gIdx =
-                sentenceIndexMap.get(`${para.index}:${sent.index}`) ?? 0;
-              const isActiveTts = activeSentenceIdx === gIdx;
-
-              return (
-                <View
-                  key={`s-${para.index}-${sent.index}`}
-                  style={[
-                    styles.sentenceBlock,
-                    isActiveTts && {
-                      backgroundColor: theme.activeSentenceBg,
-                      borderLeftColor: theme.activeSentenceBorder,
-                      borderLeftWidth: 3,
-                      paddingLeft: spacing.sm,
-                    },
-                  ]}
-                >
-                  <View style={styles.tokensFlow}>
-                    {sent.tokens.map((tok, tIdx) => {
-                      const tokenKey = `${para.index}:${sent.index}:${tIdx}`;
-                      return (
-                        <RubyToken
-                          key={tokenKey}
-                          token={tok}
-                          theme={theme}
-                          showRuby={showRuby}
-                          highlightMode={highlightMode}
-                          hiddenLevels={hiddenLevelsSet}
-                          selected={selectedTokenKey === tokenKey}
-                          fontSize={currentFontSize}
-                          onPress={(t) =>
-                            void handleTapToken(t, sent, tokenKey)
-                          }
-                          onLongPress={() =>
-                            void handleLongPressToken(sent, gIdx)
-                          }
-                        />
-                      );
-                    })}
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        </View>
+        <ParagraphCard
+          paragraph={item.paragraph}
+          paraListIdx={item.listIndex}
+          theme={theme}
+          showRuby={showRuby}
+          highlightMode={highlightMode}
+          hiddenLevels={hiddenLevelsSet}
+          fontSize={currentFontSize}
+          selectedTokenKey={
+            selectedParaListIdx === item.listIndex ? selectedTokenKey : null
+          }
+          activeSentenceIdx={
+            activeTtsParaListIdx === item.listIndex ? activeSentenceIdx : null
+          }
+          paraFirstSentenceIndex={paraFirstSentenceIndices[item.listIndex] ?? 0}
+          onPressToken={handleTapToken}
+          onLongPressSentence={handleLongPressSentence}
+        />
       );
     },
     [
-      article,
       footerContent,
       theme,
-      sentenceIndexMap,
-      activeSentenceIdx,
       showRuby,
       highlightMode,
       hiddenLevelsSet,
-      selectedTokenKey,
       currentFontSize,
+      selectedParaListIdx,
+      selectedTokenKey,
+      activeTtsParaListIdx,
+      activeSentenceIdx,
+      paraFirstSentenceIndices,
       handleTapToken,
-      handleLongPressToken,
+      handleLongPressSentence,
     ]
+  );
+
+  const keyExtractor = useCallback(
+    (item: ReaderListItem) =>
+      item.kind === 'footer' ? '__footer__' : `p-${item.paragraph.index}`,
+    []
   );
 
   const listHeader = useMemo(() => {
@@ -1208,19 +1518,17 @@ export default function ArticleReaderScreen() {
       <FlatList
         ref={listRef}
         data={readerItems}
-        keyExtractor={(item) =>
-          item.kind === 'footer' ? '__footer__' : `p-${item.paragraph.index}`
-        }
+        keyExtractor={keyExtractor}
         renderItem={renderReaderItem}
         ListHeaderComponent={listHeader}
         contentContainerStyle={styles.scrollContent}
         ItemSeparatorComponent={ParaSeparator}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={false}
-        initialNumToRender={16}
-        maxToRenderPerBatch={20}
-        windowSize={17}
-        updateCellsBatchingPeriod={20}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={11}
+        updateCellsBatchingPeriod={30}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         onScrollBeginDrag={handleScrollBeginDrag}
         onMomentumScrollEnd={handleScrollSettled}
@@ -1229,18 +1537,13 @@ export default function ArticleReaderScreen() {
         onViewableItemsChanged={onViewableItemsChanged}
       />
 
-      {/* Bottom Offline TTS Player */}
-      <TTSPlayerBar
+      {/* Isolated Bottom Offline TTS Player */}
+      <IsolatedTTSBar
         theme={theme}
-        playerState={ttsState}
-        onPlayPause={handlePlayPause}
-        onPrev={() => playerRef.current?.prev()}
-        onNext={() => playerRef.current?.next()}
-        onStop={() => {
-          playerRef.current?.stop();
-          setActiveSentenceIdx(null);
-        }}
-        onSelectRate={(rate) => playerRef.current?.setRate(rate)}
+        player={playerRef.current}
+        initialRate={settings.defaultTtsRate}
+        subscribe={subscribeTts}
+        onStopComplete={handleStopComplete}
       />
 
       {/* Word Dictionary Popup */}
@@ -1248,39 +1551,16 @@ export default function ArticleReaderScreen() {
         visible={Boolean(popupCtx)}
         context={popupCtx}
         theme={theme}
-        ttsRate={ttsState.rate}
+        ttsRate={ttsRateRef.current}
         showHanViet={settings.showHanViet}
         decks={decks}
-        onClose={() => {
-          setPopupCtx(null);
-          setSelectedTokenKey(null);
-        }}
+        onClose={handleCloseWordPopup}
         onAddToDeck={handleAddToDeck}
-        hasCardInDeck={
-          repo
-            ? (deckId, vocabId) => repo.hasCardForWord(deckId, vocabId)
-            : undefined
-        }
-        canPrevWord={selectedTokenIndex > 0}
-        canNextWord={
-          selectedTokenIndex >= 0 &&
-          selectedTokenIndex < interactiveTokens.length - 1
-        }
-        onPrevWord={() => {
-          if (selectedTokenIndex > 0) {
-            const prev = interactiveTokens[selectedTokenIndex - 1];
-            void handleTapToken(prev.token, prev.sentence, prev.tokenKey);
-          }
-        }}
-        onNextWord={() => {
-          if (
-            selectedTokenIndex >= 0 &&
-            selectedTokenIndex < interactiveTokens.length - 1
-          ) {
-            const next = interactiveTokens[selectedTokenIndex + 1];
-            void handleTapToken(next.token, next.sentence, next.tokenKey);
-          }
-        }}
+        hasCardInDeck={repo ? handleHasCardInDeck : undefined}
+        canPrevWord={canPrevWord}
+        canNextWord={canNextWord}
+        onPrevWord={handlePrevWord}
+        onNextWord={handleNextWord}
       />
 
       {/* Hybrid Sentence Analysis Modal */}
@@ -1289,18 +1569,22 @@ export default function ArticleReaderScreen() {
         target={analysisTarget}
         analysis={analysisData}
         theme={theme}
-        ttsRate={ttsState.rate}
+        ttsRate={ttsRateRef.current}
         hasGeminiKey={Boolean(settings.geminiApiKey.trim())}
         aiLoading={aiLoading}
         aiError={aiError}
-        onClose={() => {
-          setAnalysisTarget(null);
-          setAnalysisData(null);
-          setAiError(null);
-          setAiLoading(false);
-        }}
+        canPrevSentence={
+          analysisTarget !== null && analysisTarget.sentenceNumber > 1
+        }
+        canNextSentence={
+          analysisTarget !== null &&
+          analysisTarget.sentenceNumber < flattened.length
+        }
+        onPrevSentence={handlePrevSentence}
+        onNextSentence={handleNextSentence}
+        onClose={handleCloseAnalysisModal}
         onRunAiAnalysis={() => void handleRunAiAnalysis()}
-        onOpenSettings={() => router.push('/(tabs)/settings')}
+        onOpenSettings={handleOpenSettings}
       />
     </View>
   );

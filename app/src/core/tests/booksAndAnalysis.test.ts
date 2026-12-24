@@ -684,4 +684,80 @@ describe('Books, Migration & Hybrid Sentence Analysis', () => {
     expect(dlRes.bookId).toBe('book_norwegian_wood');
     db.close();
   });
+
+  test('lightweight summary queries omit paragraphs and getVocabByIds batches >400 ids', async () => {
+    const db = await InMemoryDatabaseAdapter.create();
+    const repo = new AppRepository(db);
+    await repo.initialize();
+
+    const newsPack: ContentPack = {
+      schema_version: 1,
+      pack_id: 'pack_summaries',
+      generated_at: '2026-12-24T01:00:00Z',
+      articles: [
+        {
+          id: 'news_s1',
+          source_id: 'asahi',
+          source_name: '朝日新聞',
+          language: 'ja',
+          script: 'ja',
+          url: 'https://example.com/s1',
+          published_at: '2026-12-24T01:00:00Z',
+          title: 'News Summary Test',
+          title_vi: 'Tin thử nghiệm',
+          level_summary: { dominant: 'N3', counts: { N3: 1 } },
+          paragraphs: [
+            { index: 0, text: '本文です。', translation_vi: '', sentences: [] },
+          ],
+        },
+      ],
+      vocab: {},
+    };
+    await repo.upsertContentPack(newsPack);
+
+    const bookPack = makeSampleBookPack();
+    // Add extra vocab (>400) to verify chunking inside getVocabByIds
+    for (let i = 0; i < 450; i += 1) {
+      const id = `ja:word_${i}`;
+      bookPack.vocab[id] = {
+        lemma: `語${i}`,
+        language: 'ja',
+        reading: `ご${i}`,
+        simplified: null,
+        traditional: null,
+        han_viet: '',
+        level: 'N3',
+        pos: 'noun',
+        meanings_vi: [`nghĩa ${i}`],
+        meanings_en: [`meaning ${i}`],
+      };
+    }
+    await repo.upsertBookPack(bookPack);
+
+    const articleSummaries = await repo.getArticleSummaries();
+    expect(articleSummaries).toHaveLength(1);
+    expect(articleSummaries[0].id).toBe('news_s1');
+    expect(articleSummaries[0].paragraphs).toEqual([]);
+    expect(articleSummaries[0].level_summary.dominant).toBe('N3');
+
+    const chapterSummaries = await repo.getBookChapterSummaries('book_norwegian_wood');
+    expect(chapterSummaries).toHaveLength(2);
+    expect(chapterSummaries.map((c) => c.chapter_index)).toEqual([1, 2]);
+    expect(chapterSummaries[0].paragraphs).toEqual([]);
+    expect(chapterSummaries[0].title).toBe('第一章');
+
+    const requestedIds = [
+      'ja:僕',
+      'ja:僕', // duplicate
+      ...Array.from({ length: 450 }, (_, i) => `ja:word_${i}`),
+      'ja:does_not_exist',
+    ];
+    const vocabMap = await repo.getVocabByIds(requestedIds);
+    expect(Object.keys(vocabMap)).toHaveLength(451);
+    expect(vocabMap['ja:僕'].meanings_vi).toEqual(['tôi (nam giới)']);
+    expect(vocabMap['ja:word_449'].meanings_vi).toEqual(['nghĩa 449']);
+    expect(vocabMap['ja:does_not_exist']).toBeUndefined();
+
+    db.close();
+  });
 });

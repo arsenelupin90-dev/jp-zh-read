@@ -98,7 +98,7 @@ export default function ArticlesScreen() {
     if (!repo) return;
     setLoading(true);
     try {
-      const list = await repo.getArticles({
+      const list = await repo.getArticleSummaries({
         script: scriptFilter === 'all' ? undefined : scriptFilter,
         sourceId: sourceFilter === 'all' ? undefined : sourceFilter,
         readStatus: readStatusFilter,

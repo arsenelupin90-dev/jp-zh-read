@@ -37,7 +37,7 @@ export default function BookTocScreen() {
     try {
       const [bookRow, chapterRows] = await Promise.all([
         repo.getBookById(String(bookId)),
-        repo.getBookChapters(String(bookId)),
+        repo.getBookChapterSummaries(String(bookId)),
       ]);
       setBook(bookRow);
       setChapters(chapterRows);

@@ -64,6 +64,13 @@ export function initializeAppDatabase(
       openDatabaseAsync: (name: string) => Promise<ExpoSqliteDbLike>;
     };
     const nativeDb = await SQLite.openDatabaseAsync(dbName);
+    try {
+      await nativeDb.execAsync(
+        'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY;'
+      );
+    } catch {
+      // Ignore unsupported PRAGMAs on older/restricted SQLite builds
+    }
     const adapter = createExpoSqliteAdapter(nativeDb);
     const repository = new AppRepository(adapter);
 

@@ -180,7 +180,7 @@ export default function BooksScreen() {
       return;
     }
     if (!repo) return;
-    const chapters = await repo.getBookChapters(book.id);
+    const chapters = await repo.getBookChapterSummaries(book.id);
     if (chapters.length > 0) {
       router.push(`/article/${chapters[0].id}`);
     } else {

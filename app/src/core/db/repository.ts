@@ -51,8 +51,12 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
+const ARTICLE_SUMMARY_COLUMNS =
+  'id, source_id, source_name, language, script, url, published_at, title, title_vi, level_summary_json, is_read, read_at, book_id, chapter_index, content_type';
+
 function rowToArticle(row: Record<string, unknown>): Article {
   const rawType = row.content_type ? String(row.content_type) : 'news';
+  const rawParas = row.paragraphs_json as string | undefined;
   return {
     id: String(row.id),
     source_id: String(row.source_id),
@@ -67,7 +71,7 @@ function rowToArticle(row: Record<string, unknown>): Article {
       row.level_summary_json as string,
       { dominant: null, counts: {} }
     ),
-    paragraphs: safeJsonParse<Paragraph[]>(row.paragraphs_json as string, []),
+    paragraphs: rawParas ? safeJsonParse<Paragraph[]>(rawParas, []) : [],
     is_read: Boolean(Number(row.is_read ?? 0)),
     read_at:
       row.read_at !== null && row.read_at !== undefined
@@ -434,7 +438,11 @@ export class AppRepository {
   // Articles
   // ============================================================
 
-  async getArticles(filter?: ArticleFilter): Promise<Article[]> {
+  private buildArticleFilterQuery(filter?: ArticleFilter): {
+    where: string;
+    params: unknown[];
+    limitSql: string;
+  } {
     const clauses: string[] = [];
     const params: unknown[] = [];
 
@@ -474,8 +482,22 @@ export class AppRepository {
 
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const limitSql = filter?.limit ? `LIMIT ${Math.max(1, Math.floor(filter.limit))}` : '';
+    return { where, params, limitSql };
+  }
+
+  async getArticles(filter?: ArticleFilter): Promise<Article[]> {
+    const { where, params, limitSql } = this.buildArticleFilterQuery(filter);
     const rows = await this.db.getAllAsync<Record<string, unknown>>(
       `SELECT * FROM articles ${where} ORDER BY published_at DESC ${limitSql}`,
+      params
+    );
+    return rows.map(rowToArticle);
+  }
+
+  async getArticleSummaries(filter?: ArticleFilter): Promise<Article[]> {
+    const { where, params, limitSql } = this.buildArticleFilterQuery(filter);
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      `SELECT ${ARTICLE_SUMMARY_COLUMNS} FROM articles ${where} ORDER BY published_at DESC ${limitSql}`,
       params
     );
     return rows.map(rowToArticle);
@@ -698,6 +720,16 @@ export class AppRepository {
     return rows.map(rowToArticle);
   }
 
+  async getBookChapterSummaries(bookId: string): Promise<Article[]> {
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      `SELECT ${ARTICLE_SUMMARY_COLUMNS} FROM articles
+       WHERE book_id = ? AND content_type = 'book'
+       ORDER BY COALESCE(chapter_index, 0) ASC, published_at ASC, id ASC`,
+      [bookId]
+    );
+    return rows.map(rowToArticle);
+  }
+
   async updateBookProgress(
     bookId: string,
     chapterId: string,
@@ -796,6 +828,29 @@ export class AppRepository {
     );
     if (!row) return null;
     return this.rowToVocabWithStatus(row);
+  }
+
+  async getVocabByIds(ids: string[]): Promise<Record<string, VocabEntry>> {
+    const unique = Array.from(
+      new Set(ids.filter((v) => typeof v === 'string' && v.length > 0))
+    );
+    const out: Record<string, VocabEntry> = {};
+    if (unique.length === 0) return out;
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+      const chunk = unique.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await this.db.getAllAsync<Record<string, unknown>>(
+        `SELECT * FROM vocab WHERE id IN (${placeholders})`,
+        chunk
+      );
+      for (const row of rows) {
+        const entry = this.rowToVocabWithStatus(row);
+        out[entry.id] = entry;
+      }
+    }
+    return out;
   }
 
   async searchVocab(filter?: VocabFilter): Promise<VocabWithStatus[]> {

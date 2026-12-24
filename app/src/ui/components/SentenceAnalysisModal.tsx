@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   GestureResponderEvent,
+  LayoutChangeEvent,
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -46,12 +47,16 @@ interface SentenceAnalysisModalProps {
   hasGeminiKey: boolean;
   aiLoading: boolean;
   aiError: string | null;
+  canPrevSentence?: boolean;
+  canNextSentence?: boolean;
+  onPrevSentence?: () => void;
+  onNextSentence?: () => void;
   onClose: () => void;
   onRunAiAnalysis: () => void;
   onOpenSettings: () => void;
 }
 
-export function SentenceAnalysisModal({
+export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
   visible,
   target,
   analysis,
@@ -60,18 +65,26 @@ export function SentenceAnalysisModal({
   hasGeminiKey,
   aiLoading,
   aiError,
+  canPrevSentence,
+  canNextSentence,
+  onPrevSentence,
+  onNextSentence,
   onClose,
   onRunAiAnalysis,
   onOpenSettings,
 }: SentenceAnalysisModalProps) {
   const [speaking, setSpeaking] = useState(false);
+  const scrollViewRef = useRef<ScrollView>(null);
   const scrollOffsetRef = useRef(0);
-  const headerTouchRef = useRef(false);
+  const viewportHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const chromeTouchRef = useRef(false);
   const touchStartRef = useRef<{
     x: number;
     y: number;
     scrollY: number;
-    onHeader: boolean;
+    canScrollDown: boolean;
+    onChrome: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -79,65 +92,49 @@ export function SentenceAnalysisModal({
       setSpeaking(false);
       scrollOffsetRef.current = 0;
       touchStartRef.current = null;
-      headerTouchRef.current = false;
+      chromeTouchRef.current = false;
     }
   }, [visible]);
 
-  const handleHeaderTouchStart = () => {
-    headerTouchRef.current = true;
+  // Reset scroll to top when switching sentences via swipe or arrow buttons
+  const currentSentenceKey = target?.sentenceKey ?? null;
+  useEffect(() => {
+    if (visible && currentSentenceKey) {
+      scrollOffsetRef.current = 0;
+      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [visible, currentSentenceKey]);
+
+  const handleChromeTouchStart = () => {
+    chromeTouchRef.current = true;
   };
 
   const handleSheetTouchStart = (e: GestureResponderEvent) => {
     const { pageX, pageY } = e.nativeEvent;
+    const canScrollDown =
+      contentHeightRef.current > viewportHeightRef.current + 12 &&
+      scrollOffsetRef.current <
+        contentHeightRef.current - viewportHeightRef.current - 12;
     touchStartRef.current = {
       x: pageX,
       y: pageY,
       scrollY: scrollOffsetRef.current,
-      onHeader: headerTouchRef.current,
+      canScrollDown,
+      onChrome: chromeTouchRef.current,
     };
-    headerTouchRef.current = false;
-  };
-
-  const handleSheetTouchEnd = (e: GestureResponderEvent) => {
-    const start = touchStartRef.current;
-    touchStartRef.current = null;
-    if (!start) return;
-    const dx = e.nativeEvent.pageX - start.x;
-    const dy = e.nativeEvent.pageY - start.y;
-    if (
-      dy >= 50 &&
-      Math.abs(dy) > Math.abs(dx) * 1.15 &&
-      (start.onHeader || start.scrollY <= 6)
-    ) {
-      onClose();
-    }
-  };
-
-  const handleSheetTouchCancel = () => {
-    touchStartRef.current = null;
-    headerTouchRef.current = false;
+    chromeTouchRef.current = false;
   };
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
   };
 
-  if (!target) return null;
+  const handleScrollLayout = (e: LayoutChangeEvent) => {
+    viewportHeightRef.current = e.nativeEvent.layout.height;
+  };
 
-  const isAi = analysis?.source === 'ai';
-  const readingFull = analysis?.reading_full?.trim() ?? '';
-  const translationVi =
-    analysis?.translation_vi?.trim() || target.existingTranslationVi?.trim() || '';
-  const clauses = analysis?.clauses ?? [];
-  const grammarPoints = analysis?.grammar_points ?? [];
-
-  const handleSpeakSentence = async () => {
-    setSpeaking(true);
-    try {
-      await speakWord(target.sentenceText, target.script, ttsRate);
-    } finally {
-      setSpeaking(false);
-    }
+  const handleContentSizeChange = (_w: number, h: number) => {
+    contentHeightRef.current = h;
   };
 
   const handlePressAi = () => {
@@ -162,11 +159,75 @@ export function SentenceAnalysisModal({
     onRunAiAnalysis();
   };
 
+  const handleSheetTouchEnd = (e: GestureResponderEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const dx = e.nativeEvent.pageX - start.x;
+    const dy = e.nativeEvent.pageY - start.y;
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+
+    // Ignore short taps
+    if (absDx < 15 && absDy < 15) return;
+
+    // Swipe RIGHT -> previous sentence
+    if (dx >= 40 && absDx > absDy * 1.15) {
+      if (canPrevSentence !== false) {
+        onPrevSentence?.();
+      }
+      return;
+    }
+    // Swipe LEFT -> next sentence
+    if (dx <= -40 && absDx > absDy * 1.15) {
+      if (canNextSentence !== false) {
+        onNextSentence?.();
+      }
+      return;
+    }
+    // Swipe UP -> trigger deep AI analysis
+    if (dy <= -45 && absDy > absDx * 1.15) {
+      if (!aiLoading && (start.onChrome || !start.canScrollDown)) {
+        handlePressAi();
+      }
+      return;
+    }
+    // Swipe DOWN -> close modal
+    if (dy >= 50 && absDy > absDx * 1.15) {
+      if (start.onChrome || start.scrollY <= 6) {
+        onClose();
+      }
+    }
+  };
+
+  const handleSheetTouchCancel = () => {
+    touchStartRef.current = null;
+    chromeTouchRef.current = false;
+  };
+
+  if (!target) return null;
+
+  const isAi = analysis?.source === 'ai';
+  const readingFull = analysis?.reading_full?.trim() ?? '';
+  const translationVi =
+    analysis?.translation_vi?.trim() || target.existingTranslationVi?.trim() || '';
+  const clauses = analysis?.clauses ?? [];
+  const grammarPoints = analysis?.grammar_points ?? [];
+
+  const handleSpeakSentence = async () => {
+    setSpeaking(true);
+    try {
+      await speakWord(target.sentenceText, target.script, ttsRate);
+    } finally {
+      setSpeaking(false);
+    }
+  };
+
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={onClose}
     >
       <View style={[styles.backdrop, { backgroundColor: theme.backdrop }]}>
@@ -183,12 +244,63 @@ export function SentenceAnalysisModal({
             },
           ]}
         >
-          {/* Handle + Header (swipe down to close) */}
-          <View onTouchStart={handleHeaderTouchStart} style={styles.headerArea}>
+          {/* Handle + Header (4-way swipe chrome) */}
+          <View onTouchStart={handleChromeTouchStart} style={styles.headerArea}>
             <View style={[styles.handle, { backgroundColor: theme.border }]} />
-            <Text style={[styles.swipeHint, { color: theme.textMuted }]}>
-              Vuốt xuống để đóng
-            </Text>
+            <View style={styles.navHintRow}>
+              {onPrevSentence ? (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  disabled={canPrevSentence === false}
+                  onPress={onPrevSentence}
+                  hitSlop={8}
+                  style={[
+                    styles.navArrowBtn,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      opacity: canPrevSentence === false ? 0.35 : 1,
+                    },
+                  ]}
+                  accessibilityLabel="Câu trước"
+                >
+                  <Text style={[styles.navArrowText, { color: theme.text }]}>
+                    ‹
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.navArrowSpacer} />
+              )}
+
+              <Text
+                numberOfLines={1}
+                style={[styles.swipeHint, { color: theme.textMuted }]}
+              >
+                Vuốt ← câu sau · → câu trước · ↑ AI · ↓ đóng
+              </Text>
+
+              {onNextSentence ? (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  disabled={canNextSentence === false}
+                  onPress={onNextSentence}
+                  hitSlop={8}
+                  style={[
+                    styles.navArrowBtn,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      opacity: canNextSentence === false ? 0.35 : 1,
+                    },
+                  ]}
+                  accessibilityLabel="Câu sau"
+                >
+                  <Text style={[styles.navArrowText, { color: theme.text }]}>
+                    ›
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.navArrowSpacer} />
+              )}
+            </View>
             <View style={styles.headerRow}>
               <View style={styles.headerLeft}>
                 <Text style={[styles.headerTitle, { color: theme.text }]}>
@@ -218,10 +330,13 @@ export function SentenceAnalysisModal({
           </View>
 
           <ScrollView
+            ref={scrollViewRef}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
             scrollEventThrottle={16}
             onScroll={handleScroll}
+            onLayout={handleScrollLayout}
+            onContentSizeChange={handleContentSizeChange}
           >
             {/* Quote Card with left accent bar */}
             <View
@@ -445,6 +560,7 @@ export function SentenceAnalysisModal({
 
           {/* Footer AI CTA */}
           <View
+            onTouchStart={handleChromeTouchStart}
             style={[
               styles.footer,
               {
@@ -506,7 +622,7 @@ export function SentenceAnalysisModal({
       </View>
     </Modal>
   );
-}
+});
 
 const styles = StyleSheet.create({
   backdrop: {
@@ -535,11 +651,34 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: 4,
   },
+  navHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.xs + 2,
+  },
+  navArrowBtn: {
+    width: 28,
+    height: 24,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navArrowText: {
+    fontSize: 18,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  navArrowSpacer: {
+    width: 28,
+    height: 24,
+  },
   swipeHint: {
+    flex: 1,
     fontSize: 10.5,
     fontWeight: '500',
     textAlign: 'center',
-    marginBottom: spacing.xs + 2,
   },
   headerRow: {
     flexDirection: 'row',

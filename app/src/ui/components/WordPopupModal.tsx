@@ -62,7 +62,7 @@ interface WordPopupModalProps {
   onNextWord?: () => void;
 }
 
-export function WordPopupModal({
+export const WordPopupModal = React.memo(function WordPopupModal({
   visible,
   context,
   theme,
@@ -239,7 +239,7 @@ export function WordPopupModal({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={onClose}
     >
       <View style={[styles.backdrop, { backgroundColor: theme.backdrop }]}>
@@ -563,7 +563,7 @@ export function WordPopupModal({
       </View>
     </Modal>
   );
-}
+});
 
 const styles = StyleSheet.create({
   backdrop: {

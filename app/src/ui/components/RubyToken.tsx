@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import type { HighlightMode, Token, WordStatus } from '../../core';
+import type { HighlightMode, Sentence, Token, WordStatus } from '../../core';
 import {
   getLevelBadgeColors,
   isNonLevelWordToken,
@@ -8,6 +8,8 @@ import {
   ThemeColors,
   typography,
 } from '../theme';
+
+const HIT_SLOP = { top: 4, bottom: 4, left: 1, right: 1 } as const;
 
 interface RubyTokenProps {
   token: Token;
@@ -20,6 +22,21 @@ interface RubyTokenProps {
   fontSize?: number;
   onPress?: (token: Token) => void;
   onLongPress?: (token: Token) => void;
+  tokenKey?: string;
+  sentence?: Sentence;
+  sentenceGlobalIndex?: number;
+  paraListIdx?: number;
+  sentIdx?: number;
+  tokIdx?: number;
+  onPressToken?: (
+    token: Token,
+    sentence: Sentence,
+    tokenKey: string,
+    paraListIdx: number,
+    sentIdx: number,
+    tokIdx: number
+  ) => void;
+  onLongPressSentence?: (sentence: Sentence, globalIdx: number) => void;
 }
 
 function shouldShowRubyForToken(token: Token): boolean {
@@ -39,8 +56,36 @@ export const RubyToken = React.memo(function RubyToken({
   fontSize = typography.readerToken.fontSize,
   onPress,
   onLongPress,
+  tokenKey,
+  sentence,
+  sentenceGlobalIndex,
+  paraListIdx,
+  sentIdx,
+  tokIdx,
+  onPressToken,
+  onLongPressSentence,
 }: RubyTokenProps) {
   const isInteractive = !token.p && Boolean(token.s.trim());
+  const lineHeight = Math.round(fontSize * 1.38);
+
+  // Fast path: non-interactive punctuation renders as a single lightweight Text node
+  if (!isInteractive) {
+    return (
+      <Text
+        style={[
+          styles.punctSurface,
+          {
+            color: theme.text,
+            fontSize,
+            lineHeight,
+          },
+        ]}
+      >
+        {token.s}
+      </Text>
+    );
+  }
+
   const rubyVisible = showRuby && shouldShowRubyForToken(token);
 
   let bgColor: string | undefined;
@@ -51,7 +96,7 @@ export const RubyToken = React.memo(function RubyToken({
     bgColor = theme.primaryMuted;
     underlineColor = theme.primary;
     underlineWidth = 2;
-  } else if (isInteractive && highlightMode === 'level') {
+  } else if (highlightMode === 'level') {
     if (token.lvl) {
       if (!hiddenLevels?.has(token.lvl)) {
         const colors = getLevelBadgeColors(theme, token.lvl);
@@ -68,6 +113,42 @@ export const RubyToken = React.memo(function RubyToken({
     }
   }
 
+  const hasPressHandler = Boolean(onPressToken && sentence && tokenKey !== undefined) || Boolean(onPress);
+  const hasLongPressHandler =
+    Boolean(onLongPressSentence && sentence && sentenceGlobalIndex !== undefined) ||
+    Boolean(onLongPress);
+
+  const handlePress = hasPressHandler
+    ? () => {
+        if (
+          onPressToken &&
+          sentence &&
+          tokenKey !== undefined &&
+          paraListIdx !== undefined &&
+          sentIdx !== undefined &&
+          tokIdx !== undefined
+        ) {
+          onPressToken(token, sentence, tokenKey, paraListIdx, sentIdx, tokIdx);
+        } else if (onPress) {
+          onPress(token);
+        }
+      }
+    : undefined;
+
+  const handleLongPress = hasLongPressHandler
+    ? () => {
+        if (
+          onLongPressSentence &&
+          sentence &&
+          sentenceGlobalIndex !== undefined
+        ) {
+          onLongPressSentence(sentence, sentenceGlobalIndex);
+        } else if (onLongPress) {
+          onLongPress(token);
+        }
+      }
+    : undefined;
+
   const content = (
     <View
       style={[
@@ -81,18 +162,17 @@ export const RubyToken = React.memo(function RubyToken({
           : undefined,
       ]}
     >
-      {showRuby ? (
+      {rubyVisible ? (
         <Text
           numberOfLines={1}
           style={[
             styles.ruby,
             {
               color: theme.rubyText,
-              opacity: rubyVisible ? 1 : 0,
             },
           ]}
         >
-          {rubyVisible ? token.r : ' '}
+          {token.r}
         </Text>
       ) : null}
       <Text
@@ -101,7 +181,7 @@ export const RubyToken = React.memo(function RubyToken({
           {
             color: theme.text,
             fontSize,
-            lineHeight: Math.round(fontSize * 1.38),
+            lineHeight,
           },
         ]}
       >
@@ -110,17 +190,17 @@ export const RubyToken = React.memo(function RubyToken({
     </View>
   );
 
-  if (!isInteractive || (!onPress && !onLongPress)) {
+  if (!hasPressHandler && !hasLongPressHandler) {
     return content;
   }
 
   return (
     <TouchableOpacity
       activeOpacity={0.6}
-      onPress={onPress ? () => onPress(token) : undefined}
-      onLongPress={onLongPress ? () => onLongPress(token) : undefined}
+      onPress={handlePress}
+      onLongPress={handleLongPress}
       delayLongPress={320}
-      hitSlop={{ top: 4, bottom: 4, left: 1, right: 1 }}
+      hitSlop={HIT_SLOP}
     >
       {content}
     </TouchableOpacity>
@@ -137,6 +217,14 @@ const styles = StyleSheet.create({
     marginRight: 1,
     marginBottom: 4,
     borderRadius: radius.xs,
+  },
+  punctSurface: {
+    ...typography.readerToken,
+    paddingHorizontal: 0.5,
+    paddingBottom: 1,
+    marginRight: 1,
+    marginBottom: 4,
+    textAlign: 'center',
   },
   ruby: {
     ...typography.readerRuby,
