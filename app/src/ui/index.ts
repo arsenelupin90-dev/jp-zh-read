@@ -9,6 +9,10 @@ export {
   type WordPopupContext,
 } from './components/WordPopupModal';
 export {
+  SentenceAnalysisModal,
+  type SentenceAnalysisTarget,
+} from './components/SentenceAnalysisModal';
+export {
   ReaderControlsBar,
   TTSPlayerBar,
 } from './components/ReaderControlsBar';

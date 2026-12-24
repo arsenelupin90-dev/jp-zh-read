@@ -52,6 +52,20 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="books"
+        options={{
+          title: 'Đọc sách',
+          tabBarLabel: 'Đọc sách',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'library' : 'library-outline'}
+              size={size}
+              color={color}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="decks"
         options={{
           title: 'Flashcards',

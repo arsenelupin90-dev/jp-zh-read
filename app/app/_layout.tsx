@@ -173,6 +173,12 @@ function RootNavigator() {
           }}
         />
         <JsStack.Screen
+          name="book/[bookId]"
+          options={{
+            title: 'Mục lục sách',
+          }}
+        />
+        <JsStack.Screen
           name="study/[deckId]"
           options={{
             title: 'Ôn tập Flashcards',

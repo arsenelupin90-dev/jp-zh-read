@@ -59,6 +59,26 @@ export {
   pickAndImportLocalPack,
 } from './sync/syncService';
 
+// Book Sync Service
+export {
+  normalizeBookServerUrl,
+  resolveBookAssetUrl,
+  validateBooksManifest,
+  validateBookPack,
+  importBookPackFromBytes,
+  pickAndImportLocalBook,
+  fetchBooksManifest,
+  downloadAndImportBookFromServer,
+} from './sync/bookSyncService';
+
+// Hybrid Sentence Analysis
+export {
+  makeSentenceAnalysisKey,
+  buildOfflineSentenceAnalysis,
+  analyzeSentenceWithGemini,
+  type GeminiAnalyzeParams,
+} from './analysis/sentenceAnalysisService';
+
 // TTS Service
 export {
   getVoiceLanguage,

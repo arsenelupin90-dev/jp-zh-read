@@ -205,4 +205,221 @@ describe('Pack Ingestion, Word Status & Sync Service', () => {
     expect(cleared.hiddenHighlightLevels).toEqual([]);
     db.close();
   });
+
+  test('searchVocab excludes digits, Latin-only words, and non-leveled proper nouns/symbols while keeping real vocab', async () => {
+    const db = await InMemoryDatabaseAdapter.create();
+    const repo = new AppRepository(db);
+    await repo.initialize();
+
+    const noisyPack: ContentPack = {
+      schema_version: 1,
+      pack_id: 'pack_noise_test',
+      generated_at: '2026-12-24T00:00:00Z',
+      articles: [],
+      vocab: {
+        'zh:0050': {
+          lemma: '0050',
+          language: 'zh',
+          reading: '',
+          simplified: '0050',
+          traditional: '0050',
+          han_viet: '',
+          level: null,
+          pos: 'number',
+          meanings_vi: [],
+          meanings_en: [],
+        },
+        'ja:2026': {
+          lemma: '2026',
+          language: 'ja',
+          reading: '',
+          simplified: null,
+          traditional: null,
+          han_viet: '',
+          level: null,
+          pos: 'noun',
+          meanings_vi: [],
+          meanings_en: [],
+        },
+        'zh:Nurhidayah': {
+          lemma: 'Nurhidayah',
+          language: 'zh',
+          reading: '',
+          simplified: 'Nurhidayah',
+          traditional: 'Nurhidayah',
+          han_viet: '',
+          level: null,
+          pos: 'foreign',
+          meanings_vi: [],
+          meanings_en: [],
+        },
+        'zh:２０２５年': {
+          lemma: '２０２５年',
+          language: 'zh',
+          reading: '',
+          simplified: '２０２５年',
+          traditional: '２０２５年',
+          han_viet: '',
+          level: null,
+          pos: 'noun',
+          meanings_vi: [],
+          meanings_en: [],
+        },
+        'ja:山田': {
+          lemma: '山田',
+          language: 'ja',
+          reading: 'やまだ',
+          simplified: null,
+          traditional: null,
+          han_viet: 'SƠN ĐIỀN',
+          level: null,
+          pos: 'name',
+          meanings_vi: [],
+          meanings_en: ['Yamada'],
+        },
+        'zh:北京': {
+          lemma: '北京',
+          language: 'zh',
+          reading: 'Běijīng',
+          simplified: '北京',
+          traditional: '北京',
+          han_viet: 'BẮC KINH',
+          level: 'HSK1',
+          pos: 'place',
+          meanings_vi: ['Bắc Kinh'],
+          meanings_en: ['Beijing'],
+        },
+        'ja:東京': {
+          lemma: '東京',
+          language: 'ja',
+          reading: 'とうきょう',
+          simplified: null,
+          traditional: null,
+          han_viet: 'ĐÔNG KINH',
+          level: null,
+          pos: 'place',
+          meanings_vi: [],
+          meanings_en: ['Tokyo'],
+        },
+        'ja:経済': {
+          lemma: '経済',
+          language: 'ja',
+          reading: 'けいざい',
+          simplified: null,
+          traditional: null,
+          han_viet: 'KINH TẾ',
+          level: 'N3',
+          pos: 'noun',
+          meanings_vi: ['kinh tế'],
+          meanings_en: ['economy'],
+        },
+        'zh:科技': {
+          lemma: '科技',
+          language: 'zh',
+          reading: 'kējì',
+          simplified: '科技',
+          traditional: '科技',
+          han_viet: 'KHOA KỸ',
+          level: null,
+          pos: 'noun',
+          meanings_vi: ['khoa học kỹ thuật'],
+          meanings_en: ['science and technology'],
+        },
+        'ja:Google': {
+          lemma: 'Google',
+          language: 'ja',
+          reading: '',
+          simplified: null,
+          traditional: null,
+          han_viet: '',
+          level: null,
+          pos: 'org',
+          meanings_vi: [],
+          meanings_en: [],
+        },
+        'ja:！？': {
+          lemma: '！？',
+          language: 'ja',
+          reading: '',
+          simplified: null,
+          traditional: null,
+          han_viet: '',
+          level: null,
+          pos: 'punct',
+          meanings_vi: [],
+          meanings_en: [],
+        },
+      },
+    };
+
+    await repo.upsertContentPack(noisyPack);
+
+    const results = await repo.searchVocab({ limit: 50, offset: 0 });
+    const ids = results.map((r) => r.id);
+
+    // Excluded
+    expect(ids).not.toContain('zh:0050');
+    expect(ids).not.toContain('ja:2026');
+    expect(ids).not.toContain('zh:Nurhidayah');
+    expect(ids).not.toContain('zh:２０２５年');
+    expect(ids).not.toContain('ja:山田');
+    expect(ids).not.toContain('ja:東京');
+    expect(ids).not.toContain('ja:Google');
+    expect(ids).not.toContain('ja:！？');
+
+    // Kept (leveled even if place, plus real CJK non-excluded noun)
+    expect(ids).toContain('zh:北京');
+    expect(ids).toContain('ja:経済');
+    expect(ids).toContain('zh:科技');
+
+    // Pagination applies AFTER JS filtering
+    const page1 = await repo.searchVocab({ limit: 2, offset: 0 });
+    const page2 = await repo.searchVocab({ limit: 2, offset: 2 });
+    expect(page1.length).toBe(2);
+    expect(page2.length).toBe(1);
+    db.close();
+  });
+
+  test('getArticles filters by readStatus and date, and getAvailableArticleDates returns descending unique dates', async () => {
+    const db = await InMemoryDatabaseAdapter.create();
+    const repo = new AppRepository(db);
+    await repo.initialize();
+
+    const base = seedPack.articles[0];
+    const pack: ContentPack = {
+      schema_version: 1,
+      pack_id: 'pack_filter_test',
+      generated_at: '2026-12-24T00:00:00Z',
+      articles: [
+        { ...base, id: 'art_24_a', published_at: '2026-12-24T09:00:00Z' },
+        { ...base, id: 'art_24_b', published_at: '2026-12-24T06:00:00Z' },
+        { ...base, id: 'art_23_a', published_at: '2026-12-23T15:00:00Z' },
+        { ...base, id: 'art_22_a', published_at: '2026-12-22T08:00:00Z' },
+      ],
+      vocab: {},
+    };
+
+    await repo.upsertContentPack(pack);
+    await repo.setArticleRead('art_24_a', true);
+    await repo.setArticleRead('art_22_a', true);
+
+    const dates = await repo.getAvailableArticleDates();
+    expect(dates).toEqual(['2026-12-24', '2026-12-23', '2026-12-22']);
+
+    const readOnly = await repo.getArticles({ readStatus: 'read' });
+    expect(readOnly.map((a) => a.id)).toEqual(['art_24_a', 'art_22_a']);
+
+    const unreadOnly = await repo.getArticles({ readStatus: 'unread' });
+    expect(unreadOnly.map((a) => a.id)).toEqual(['art_24_b', 'art_23_a']);
+
+    const date24 = await repo.getArticles({ date: '2026-12-24' });
+    expect(date24.map((a) => a.id)).toEqual(['art_24_a', 'art_24_b']);
+
+    const date24Unread = await repo.getArticles({
+      date: '2026-12-24',
+      readStatus: 'unread',
+    });
+    expect(date24Unread.map((a) => a.id)).toEqual(['art_24_b']);
+    db.close();
+  });
 });

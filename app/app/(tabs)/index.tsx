@@ -26,6 +26,7 @@ import {
 } from '../../src/ui/theme';
 
 type ScriptFilter = 'all' | ScriptType;
+type ReadStatusFilter = 'all' | 'unread' | 'read';
 
 const SCRIPT_FILTERS: Array<{ key: ScriptFilter; label: string }> = [
   { key: 'all', label: 'Tất cả' },
@@ -33,6 +34,18 @@ const SCRIPT_FILTERS: Array<{ key: ScriptFilter; label: string }> = [
   { key: 'zh-Hans', label: 'Trung Giản thể' },
   { key: 'zh-Hant', label: 'Trung Phồn thể' },
 ];
+
+const READ_STATUS_FILTERS: Array<{ key: ReadStatusFilter; label: string }> = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'unread', label: 'Chưa đọc' },
+  { key: 'read', label: 'Đã đọc' },
+];
+
+function formatDateChipLabel(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}`;
+}
 
 export default function ArticlesScreen() {
   const router = useRouter();
@@ -51,6 +64,10 @@ export default function ArticlesScreen() {
 
   const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
+  const [readStatusFilter, setReadStatusFilter] =
+    useState<ReadStatusFilter>('all');
+  const [dateFilter, setDateFilter] = useState<string>('all');
+  const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -59,6 +76,24 @@ export default function ArticlesScreen() {
     return NEWSPAPER_SOURCES.filter((s) => s.script === scriptFilter);
   }, [scriptFilter]);
 
+  useEffect(() => {
+    if (!repo) return;
+    let active = true;
+    repo
+      .getAvailableArticleDates()
+      .then((dates) => {
+        if (!active) return;
+        setAvailableDates(dates);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAvailableDates([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [repo, dataVersion]);
+
   const loadArticles = useCallback(async () => {
     if (!repo) return;
     setLoading(true);
@@ -66,12 +101,14 @@ export default function ArticlesScreen() {
       const list = await repo.getArticles({
         script: scriptFilter === 'all' ? undefined : scriptFilter,
         sourceId: sourceFilter === 'all' ? undefined : sourceFilter,
+        readStatus: readStatusFilter,
+        date: dateFilter === 'all' ? undefined : dateFilter,
       });
       setArticles(list);
     } finally {
       setLoading(false);
     }
-  }, [repo, scriptFilter, sourceFilter]);
+  }, [repo, scriptFilter, sourceFilter, readStatusFilter, dateFilter]);
 
   useEffect(() => {
     void loadArticles();
@@ -98,15 +135,22 @@ export default function ArticlesScreen() {
       if (!repo) return;
       const nextRead = !article.is_read;
       const readAt = nextRead ? Date.now() : null;
-      setArticles((prev) =>
-        prev.map((a) =>
+      setArticles((prev) => {
+        const updated = prev.map((a) =>
           a.id === article.id ? { ...a, is_read: nextRead, read_at: readAt } : a
-        )
-      );
+        );
+        if (readStatusFilter === 'unread' && nextRead) {
+          return updated.filter((a) => a.id !== article.id);
+        }
+        if (readStatusFilter === 'read' && !nextRead) {
+          return updated.filter((a) => a.id !== article.id);
+        }
+        return updated;
+      });
       await repo.setArticleRead(article.id, nextRead);
       bumpDataVersion();
     },
-    [repo, bumpDataVersion]
+    [repo, bumpDataVersion, readStatusFilter]
   );
 
   const renderArticle = ({ item }: { item: Article }) => {
@@ -172,7 +216,7 @@ export default function ArticlesScreen() {
           </View>
         </View>
 
-        {/* Titles */}
+        {/* Title (original language only) */}
         <Text
           style={[
             styles.titleOriginal,
@@ -181,14 +225,6 @@ export default function ArticlesScreen() {
         >
           {item.title}
         </Text>
-        {item.title_vi ? (
-          <Text
-            numberOfLines={2}
-            style={[styles.titleVi, { color: theme.textSecondary }]}
-          >
-            {item.title_vi}
-          </Text>
-        ) : null}
 
         {/* Level distribution bar */}
         <LevelDistributionBar
@@ -353,13 +389,115 @@ export default function ArticlesScreen() {
                 >
                   {src.id === 'asahi'
                     ? 'Asahi (朝日)'
-                    : src.id === 'mainichi'
-                    ? 'Mainichi (毎日)'
                     : src.id === 'jiji'
                     ? 'Jiji (時事)'
                     : src.id === 'sankei'
                     ? 'Sankei (産経)'
                     : src.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {/* Read status & date filter chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.sourceRow}
+        >
+          {READ_STATUS_FILTERS.map((f) => {
+            const active = readStatusFilter === f.key;
+            return (
+              <TouchableOpacity
+                key={`read-${f.key}`}
+                activeOpacity={0.75}
+                onPress={() => setReadStatusFilter(f.key)}
+                style={[
+                  styles.sourceChip,
+                  {
+                    backgroundColor: active
+                      ? theme.primaryMuted
+                      : 'transparent',
+                    borderColor: active ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sourceChipText,
+                    { color: active ? theme.primary : theme.textSecondary },
+                  ]}
+                >
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+
+          {availableDates.length > 0 ? (
+            <View
+              style={[
+                styles.chipDivider,
+                { backgroundColor: theme.border },
+              ]}
+            />
+          ) : null}
+
+          {availableDates.length > 0 ? (
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setDateFilter('all')}
+              style={[
+                styles.sourceChip,
+                {
+                  backgroundColor:
+                    dateFilter === 'all' ? theme.primaryMuted : 'transparent',
+                  borderColor:
+                    dateFilter === 'all' ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.sourceChipText,
+                  {
+                    color:
+                      dateFilter === 'all'
+                        ? theme.primary
+                        : theme.textSecondary,
+                  },
+                ]}
+              >
+                Mọi ngày
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
+          {availableDates.map((d) => {
+            const active = dateFilter === d;
+            return (
+              <TouchableOpacity
+                key={`date-${d}`}
+                activeOpacity={0.75}
+                onPress={() => setDateFilter(d)}
+                style={[
+                  styles.sourceChip,
+                  {
+                    backgroundColor: active
+                      ? theme.primaryMuted
+                      : 'transparent',
+                    borderColor: active ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sourceChipText,
+                    { color: active ? theme.primary : theme.textSecondary },
+                  ]}
+                >
+                  {formatDateChipLabel(d)}
                 </Text>
               </TouchableOpacity>
             );
@@ -430,6 +568,8 @@ export default function ArticlesScreen() {
               onAction={() => {
                 setScriptFilter('all');
                 setSourceFilter('all');
+                setReadStatusFilter('all');
+                setDateFilter('all');
               }}
             />
           }
@@ -490,6 +630,12 @@ const styles = StyleSheet.create({
   sourceChipText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  chipDivider: {
+    width: 1,
+    height: 16,
+    alignSelf: 'center',
+    marginHorizontal: 2,
   },
   syncBanner: {
     flexDirection: 'row',
@@ -558,10 +704,6 @@ const styles = StyleSheet.create({
   titleOriginal: {
     ...typography.cardTitle,
     marginTop: 2,
-  },
-  titleVi: {
-    fontSize: 14,
-    lineHeight: 20,
   },
   cardFooter: {
     flexDirection: 'row',

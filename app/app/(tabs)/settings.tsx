@@ -37,12 +37,19 @@ export default function SettingsScreen() {
   } = useApp();
 
   const [feedUrlDraft, setFeedUrlDraft] = useState(settings.feedUrl);
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState(settings.geminiApiKey);
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [savedKeyNotice, setSavedKeyNotice] = useState(false);
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [savedUrlNotice, setSavedUrlNotice] = useState(false);
 
   useEffect(() => {
     setFeedUrlDraft(settings.feedUrl);
   }, [settings.feedUrl]);
+
+  useEffect(() => {
+    setGeminiKeyDraft(settings.geminiApiKey);
+  }, [settings.geminiApiKey]);
 
   const loadStats = useCallback(async () => {
     if (!repo) return;
@@ -64,6 +71,17 @@ export default function SettingsScreen() {
     await updateSettings({ feedUrl: feedUrlDraft.trim() });
     setSavedUrlNotice(true);
     setTimeout(() => setSavedUrlNotice(false), 2000);
+  };
+
+  const handleSaveGeminiKey = async () => {
+    await updateSettings({ geminiApiKey: geminiKeyDraft.trim() });
+    setSavedKeyNotice(true);
+    setTimeout(() => setSavedKeyNotice(false), 2000);
+  };
+
+  const handleClearGeminiKey = async () => {
+    setGeminiKeyDraft('');
+    await updateSettings({ geminiApiKey: '' });
   };
 
   const handleManualSync = async () => {
@@ -399,6 +417,124 @@ export default function SettingsScreen() {
         </View>
       </View>
 
+      {/* Gemini AI Optional Analysis Card */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: theme.card, borderColor: theme.borderSubtle },
+        ]}
+      >
+        <View style={styles.sectionHeader}>
+          <Ionicons name="sparkles-outline" size={19} color={theme.primary} />
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            Phân tích câu chuyên sâu (Gemini AI — Tùy chọn)
+          </Text>
+        </View>
+
+        <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+          Lấy API key miễn phí tại aistudio.google.com. Khi ấn giữ câu và chọn
+          phân tích sâu, kết quả AI được lưu vĩnh viễn offline trên SQLite để
+          không tốn lượt gọi lại.
+        </Text>
+
+        <Text style={[styles.label, { color: theme.textSecondary }]}>
+          Gemini API Key
+        </Text>
+        <View style={styles.urlRow}>
+          <TextInput
+            value={geminiKeyDraft}
+            onChangeText={setGeminiKeyDraft}
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry={!showGeminiKey}
+            placeholder="AIza..."
+            placeholderTextColor={theme.textMuted}
+            style={[
+              styles.input,
+              {
+                backgroundColor: theme.surfaceAlt,
+                color: theme.text,
+                borderColor: theme.borderSubtle,
+              },
+            ]}
+          />
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => setShowGeminiKey((v) => !v)}
+            style={[
+              styles.iconSquareBtn,
+              {
+                backgroundColor: theme.surfaceAlt,
+                borderColor: theme.borderSubtle,
+              },
+            ]}
+            accessibilityLabel={showGeminiKey ? 'Ẩn API key' : 'Hiện API key'}
+          >
+            <Ionicons
+              name={showGeminiKey ? 'eye-off-outline' : 'eye-outline'}
+              size={18}
+              color={theme.textSecondary}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => void handleSaveGeminiKey()}
+            style={[styles.saveSmallBtn, { backgroundColor: theme.primary }]}
+          >
+            <Text style={{ color: theme.primaryText, fontWeight: '700', fontSize: 13 }}>
+              {savedKeyNotice ? 'Đã lưu' : 'Lưu'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {settings.geminiApiKey.trim().length > 0 ? (
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => void handleClearGeminiKey()}
+            style={styles.clearKeyRow}
+          >
+            <Ionicons name="trash-outline" size={14} color={theme.danger} />
+            <Text style={{ color: theme.danger, fontSize: 12.5, fontWeight: '600' }}>
+              Xóa API key đã lưu
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+        <Text style={[styles.label, { color: theme.textSecondary, marginTop: 2 }]}>
+          Model Gemini
+        </Text>
+        <View style={styles.pillRow}>
+          {(['gemini-2.5-flash', 'gemini-2.0-flash'] as const).map((model) => {
+            const active = settings.geminiModel === model;
+            return (
+              <TouchableOpacity
+                key={model}
+                activeOpacity={0.75}
+                onPress={() => void updateSettings({ geminiModel: model })}
+                style={[
+                  styles.speedPill,
+                  {
+                    backgroundColor: active
+                      ? theme.primaryMuted
+                      : theme.surfaceAlt,
+                    borderColor: active ? theme.primary : theme.borderSubtle,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.optionPillText,
+                    { color: active ? theme.primary : theme.textSecondary },
+                  ]}
+                >
+                  {model}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
       {/* Offline Storage Stats */}
       <View
         style={[
@@ -422,6 +558,16 @@ export default function SettingsScreen() {
             </Text>
             <Text style={[styles.statLbl, { color: theme.textMuted }]}>
               Bài báo
+            </Text>
+          </View>
+          <View
+            style={[styles.statBox, { backgroundColor: theme.surfaceAlt }]}
+          >
+            <Text style={[styles.statNum, { color: theme.text }]}>
+              {stats?.bookCount ?? 0}
+            </Text>
+            <Text style={[styles.statLbl, { color: theme.textMuted }]}>
+              Sách
             </Text>
           </View>
           <View
@@ -530,6 +676,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  iconSquareBtn: {
+    width: 42,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearKeyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
   },
   switchRowPlain: {
     flexDirection: 'row',

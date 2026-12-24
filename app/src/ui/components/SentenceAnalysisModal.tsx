@@ -1,0 +1,697 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  Language,
+  ScriptType,
+  SentenceAnalysis,
+  speakWord,
+} from '../../core';
+import {
+  getLevelBadgeColors,
+  radius,
+  spacing,
+  ThemeColors,
+} from '../theme';
+import { Badge } from './Badge';
+
+export interface SentenceAnalysisTarget {
+  sentenceNumber: number;
+  sentenceText: string;
+  sentenceKey: string;
+  language: Language;
+  script: ScriptType;
+  existingTranslationVi?: string;
+}
+
+interface SentenceAnalysisModalProps {
+  visible: boolean;
+  target: SentenceAnalysisTarget | null;
+  analysis: SentenceAnalysis | null;
+  theme: ThemeColors;
+  ttsRate: number;
+  hasGeminiKey: boolean;
+  aiLoading: boolean;
+  aiError: string | null;
+  onClose: () => void;
+  onRunAiAnalysis: () => void;
+  onOpenSettings: () => void;
+}
+
+export function SentenceAnalysisModal({
+  visible,
+  target,
+  analysis,
+  theme,
+  ttsRate,
+  hasGeminiKey,
+  aiLoading,
+  aiError,
+  onClose,
+  onRunAiAnalysis,
+  onOpenSettings,
+}: SentenceAnalysisModalProps) {
+  const [speaking, setSpeaking] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Swipe-down gesture attached to the handle/header bar so the ScrollView stays fluid
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) =>
+        g.dy > 14 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderRelease: (_, g) => {
+        if (g.dy > 50) {
+          onCloseRef.current();
+        }
+      },
+    })
+  ).current;
+
+  useEffect(() => {
+    if (!visible) {
+      setSpeaking(false);
+    }
+  }, [visible]);
+
+  if (!target) return null;
+
+  const isAi = analysis?.source === 'ai';
+  const readingFull = analysis?.reading_full?.trim() ?? '';
+  const translationVi =
+    analysis?.translation_vi?.trim() || target.existingTranslationVi?.trim() || '';
+  const clauses = analysis?.clauses ?? [];
+  const grammarPoints = analysis?.grammar_points ?? [];
+
+  const handleSpeakSentence = async () => {
+    setSpeaking(true);
+    try {
+      await speakWord(target.sentenceText, target.script, ttsRate);
+    } finally {
+      setSpeaking(false);
+    }
+  };
+
+  const handlePressAi = () => {
+    if (aiLoading) return;
+    if (!hasGeminiKey) {
+      Alert.alert(
+        'Chưa có Gemini API key',
+        'Để phân tích sâu ngữ pháp & dịch sát nghĩa bằng AI, hãy thêm Gemini API key miễn phí (aistudio.google.com) trong tab Cài đặt. Kết quả AI sẽ được lưu vĩnh viễn offline trên máy.',
+        [
+          { text: 'Để sau', style: 'cancel' },
+          {
+            text: 'Mở Cài đặt',
+            onPress: () => {
+              onClose();
+              onOpenSettings();
+            },
+          },
+        ]
+      );
+      return;
+    }
+    onRunAiAnalysis();
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View style={[styles.backdrop, { backgroundColor: theme.backdrop }]}>
+        <Pressable style={styles.dismissArea} onPress={onClose} />
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          {/* Handle + Header (swipe down to close) */}
+          <View {...panResponder.panHandlers} style={styles.headerArea}>
+            <View style={[styles.handle, { backgroundColor: theme.border }]} />
+            <View style={styles.headerRow}>
+              <View style={styles.headerLeft}>
+                <Text style={[styles.headerTitle, { color: theme.text }]}>
+                  Phân tích câu
+                </Text>
+                <Badge
+                  label={`Câu ${target.sentenceNumber}`}
+                  bg={theme.surfaceAlt}
+                  fg={theme.textSecondary}
+                />
+                <Badge
+                  label={isAi ? 'AI · Đã lưu' : 'Offline'}
+                  bg={isAi ? theme.primaryMuted : theme.surfaceAlt}
+                  fg={isAi ? theme.primary : theme.textMuted}
+                  border={isAi ? theme.primary + '55' : theme.borderSubtle}
+                />
+              </View>
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={onClose}
+                style={[styles.closeBtn, { backgroundColor: theme.surfaceAlt }]}
+                accessibilityLabel="Đóng phân tích câu"
+              >
+                <Ionicons name="close" size={20} color={theme.textSecondary} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+          >
+            {/* Quote Card with left accent bar */}
+            <View
+              style={[
+                styles.quoteCard,
+                {
+                  backgroundColor: theme.surfaceAlt,
+                  borderLeftColor: theme.primary,
+                },
+              ]}
+            >
+              <View style={styles.quoteTopRow}>
+                <Text style={[styles.sentenceOriginal, { color: theme.text }]}>
+                  {target.sentenceText}
+                </Text>
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={handleSpeakSentence}
+                  style={[
+                    styles.speakBtn,
+                    {
+                      backgroundColor: theme.primaryMuted,
+                      borderColor: theme.primary + '33',
+                    },
+                  ]}
+                  accessibilityLabel="Nghe câu"
+                >
+                  <Ionicons
+                    name={speaking ? 'volume-high' : 'volume-medium-outline'}
+                    size={20}
+                    color={theme.primary}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              {readingFull ? (
+                <Text style={[styles.readingFull, { color: theme.textSecondary }]}>
+                  ({readingFull})
+                </Text>
+              ) : null}
+
+              {translationVi ? (
+                <Text style={[styles.translationLine, { color: theme.text }]}>
+                  <Text style={styles.translationLabel}>Dịch: </Text>
+                  <Text style={styles.translationItalic}>{translationVi}</Text>
+                </Text>
+              ) : null}
+            </View>
+
+            {/* Clauses / Components */}
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                Vai trò từng thành phần trong câu:
+              </Text>
+              {clauses.length > 0 ? (
+                <View style={styles.bulletList}>
+                  {clauses.map((c, idx) => (
+                    <View
+                      key={`clause-${idx}`}
+                      style={[
+                        styles.clauseRow,
+                        { borderColor: theme.borderSubtle },
+                      ]}
+                    >
+                      <Text style={[styles.bulletDot, { color: theme.primary }]}>
+                        •
+                      </Text>
+                      <View style={styles.clauseBody}>
+                        <View style={styles.clauseHeader}>
+                          <View
+                            style={[
+                              styles.pill,
+                              {
+                                backgroundColor: theme.primaryMuted,
+                                borderColor: theme.primary + '33',
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.pillText,
+                                { color: theme.primary },
+                              ]}
+                            >
+                              {c.text}
+                            </Text>
+                          </View>
+                          <Text
+                            style={[
+                              styles.clauseRole,
+                              { color: theme.textSecondary },
+                            ]}
+                          >
+                            {c.role}
+                          </Text>
+                        </View>
+                        {c.meaning_vi ? (
+                          <Text
+                            style={[
+                              styles.clauseMeaning,
+                              { color: theme.textMuted },
+                            ]}
+                          >
+                            {c.meaning_vi}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Text style={[styles.emptyHint, { color: theme.textMuted }]}>
+                  Chưa tách được thành phần câu. Hãy thử phân tích sâu bằng AI.
+                </Text>
+              )}
+            </View>
+
+            {/* Grammar Points */}
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                Cấu trúc ngữ pháp cụ thể:
+              </Text>
+              {grammarPoints.length > 0 ? (
+                <View style={styles.bulletList}>
+                  {grammarPoints.map((gp, idx) => {
+                    const lvlColors = gp.level
+                      ? getLevelBadgeColors(theme, gp.level)
+                      : null;
+                    return (
+                      <View
+                        key={`gp-${idx}`}
+                        style={[
+                          styles.grammarCard,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <View style={styles.grammarTopRow}>
+                          <View
+                            style={[
+                              styles.grammarPill,
+                              {
+                                backgroundColor: theme.infoBg,
+                                borderColor: theme.info + '44',
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.grammarPillText,
+                                { color: theme.info },
+                              ]}
+                            >
+                              {gp.pattern}
+                            </Text>
+                          </View>
+                          {gp.level && lvlColors ? (
+                            <Badge
+                              label={gp.level}
+                              bg={lvlColors.bg}
+                              fg={lvlColors.fg}
+                              border={lvlColors.border}
+                            />
+                          ) : null}
+                        </View>
+                        {gp.explanation ? (
+                          <Text
+                            style={[
+                              styles.grammarExplanation,
+                              { color: theme.textSecondary },
+                            ]}
+                          >
+                            {gp.explanation}
+                          </Text>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View
+                  style={[
+                    styles.hintBox,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      borderColor: theme.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="sparkles-outline"
+                    size={16}
+                    color={theme.textMuted}
+                  />
+                  <Text style={[styles.emptyHint, { color: theme.textMuted, flex: 1 }]}>
+                    Chế độ offline chưa phát hiện mẫu ngữ pháp nổi bật. Nhấn nút
+                    bên dưới để AI (Gemini) phân tích sâu và lưu vĩnh viễn.
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {/* AI Error banner */}
+            {aiError ? (
+              <View
+                style={[styles.errorBanner, { backgroundColor: theme.dangerBg }]}
+              >
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={18}
+                  color={theme.danger}
+                />
+                <Text style={[styles.errorText, { color: theme.danger }]}>
+                  {aiError}
+                </Text>
+              </View>
+            ) : null}
+          </ScrollView>
+
+          {/* Footer AI CTA */}
+          <View
+            style={[
+              styles.footer,
+              {
+                borderTopColor: theme.divider,
+                backgroundColor: theme.surfaceElevated,
+              },
+            ]}
+          >
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={aiLoading}
+              onPress={handlePressAi}
+              style={[
+                styles.aiButton,
+                {
+                  backgroundColor: theme.primary,
+                  opacity: aiLoading ? 0.78 : 1,
+                },
+              ]}
+            >
+              {aiLoading ? (
+                <ActivityIndicator size="small" color={theme.primaryText} />
+              ) : (
+                <Ionicons
+                  name="sparkles"
+                  size={18}
+                  color={theme.primaryText}
+                />
+              )}
+              <Text style={[styles.aiButtonText, { color: theme.primaryText }]}>
+                {aiLoading
+                  ? 'Đang phân tích bằng AI...'
+                  : isAi
+                    ? 'Phân tích lại bằng AI'
+                    : 'Phân tích sâu bằng AI (Gemini)'}
+              </Text>
+            </TouchableOpacity>
+            {!hasGeminiKey ? (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => {
+                  onClose();
+                  onOpenSettings();
+                }}
+                style={styles.keyNoticeRow}
+              >
+                <Ionicons
+                  name="key-outline"
+                  size={13}
+                  color={theme.textMuted}
+                />
+                <Text style={[styles.keyNoticeText, { color: theme.textMuted }]}>
+                  Tùy chọn: thêm Gemini API key miễn phí trong Cài đặt
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  dismissArea: {
+    flex: 1,
+  },
+  sheet: {
+    maxHeight: '86%',
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  headerArea: {
+    paddingTop: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.sm,
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: spacing.sm,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  headerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    marginRight: 2,
+  },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrollContent: {
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.lg,
+    gap: spacing.lg,
+  },
+  quoteCard: {
+    borderLeftWidth: 4,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.xs + 2,
+  },
+  quoteTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  sentenceOriginal: {
+    flex: 1,
+    fontSize: 18,
+    lineHeight: 27,
+    fontWeight: '700',
+  },
+  speakBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  readingFull: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    fontWeight: '500',
+  },
+  translationLine: {
+    fontSize: 14,
+    lineHeight: 21,
+    marginTop: 2,
+  },
+  translationLabel: {
+    fontWeight: '700',
+  },
+  translationItalic: {
+    fontStyle: 'italic',
+  },
+  section: {
+    gap: spacing.sm,
+  },
+  sectionTitle: {
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  bulletList: {
+    gap: spacing.sm,
+  },
+  clauseRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    paddingBottom: spacing.xs + 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  bulletDot: {
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 22,
+  },
+  clauseBody: {
+    flex: 1,
+    gap: 3,
+  },
+  clauseHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  pill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  pillText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  clauseRole: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  clauseMeaning: {
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  grammarCard: {
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.md,
+    gap: 6,
+  },
+  grammarTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  grammarPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  grammarPillText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  grammarExplanation: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  hintBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  emptyHint: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontStyle: 'italic',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '500',
+  },
+  footer: {
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs + 2,
+  },
+  aiButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+  },
+  aiButtonText: {
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  keyNoticeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingTop: 2,
+  },
+  keyNoticeText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+  },
+});

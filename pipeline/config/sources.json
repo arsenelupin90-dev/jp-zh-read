@@ -292,61 +292,6 @@
       "min_paragraphs": 2
     },
     {
-      "id": "mainichi",
-      "name": "毎日新聞",
-      "language": "ja",
-      "script": "ja",
-      "homepage": "https://mainichi.jp/",
-      "rss_urls": [
-        "https://mainichi.jp/rss/etc/mainichi-flash.rss",
-        "https://mainichi.jp/rss/etc/mainichi-sokuhou.rss"
-      ],
-      "listing_urls": [
-        "https://mainichi.jp/flash/",
-        "https://mainichi.jp/national/"
-      ],
-      "article_url_patterns": [
-        "mainichi\\.jp/articles/\\d{8}/[a-z0-9]+/\\d+/\\d+/\\d+"
-      ],
-      "content_selectors": [
-        "section#articledetail-body",
-        "div.articledetail-body",
-        "main article",
-        "article"
-      ],
-      "title_selectors": [
-        "h1.title-page",
-        "h1.article-title",
-        "h1"
-      ],
-      "remove_selectors": [
-        "div.articledetail-sub",
-        "div.articledetail-connect",
-        "div[class*='paywall']",
-        "div[class*='member']",
-        "div[class*='ad-']",
-        "div[class*='recommend']",
-        "div[class*='related']",
-        "figcaption",
-        "figure",
-        "script",
-        "style",
-        "nav",
-        "aside",
-        "footer"
-      ],
-      "paywall_markers": [
-        "有料記事",
-        "この記事は有料記事です",
-        "有料会員になると",
-        "会員登録して続きを読む",
-        "デジタル毎日会員限定",
-        "ここから先は有料"
-      ],
-      "min_chars": 180,
-      "min_paragraphs": 2
-    },
-    {
       "id": "jiji",
       "name": "時事通信",
       "language": "ja",

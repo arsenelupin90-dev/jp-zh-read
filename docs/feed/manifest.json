@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-23T16:48:23Z",
+  "updated_at": "2026-12-24T07:23:13Z",
   "packs": [
     {
       "id": "pack_2026-12-23",
       "date": "2026-12-23",
       "url": "packs/pack_2026-12-23.json.gz",
-      "sha256": "1a87e4409996f00ee7937b9cd00bcb9e9fd5bc9a0f224e6227546f5f11b4b7d0",
+      "sha256": "7712be2d5db294ca1251d75053e11b9eeef8e83db74c5e1195b60baaffb66b5a",
       "article_count": 15,
-      "size_bytes": 192172,
+      "size_bytes": 185306,
       "languages": [
         "ja",
         "zh-Hans"

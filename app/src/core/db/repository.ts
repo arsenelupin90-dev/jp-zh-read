@@ -2,6 +2,8 @@ import {
   AppSettings,
   Article,
   ArticleFilter,
+  BookPack,
+  BookWithProgress,
   Card,
   CardState,
   ContentPack,
@@ -17,6 +19,7 @@ import {
   ReviewOutcome,
   ReviewRating,
   ScriptType,
+  SentenceAnalysis,
   StorageStats,
   StudyQueueResult,
   SyncedPackRecord,
@@ -35,6 +38,10 @@ import {
 } from '../srs/scheduler';
 import { DEFAULT_DECK_IDS, DEFAULT_SETTINGS, SCHEMA_SQL } from './schema';
 
+const VOCAB_DIGIT_RE = /[0-9０-９]/;
+const VOCAB_CJK_KANA_RE =
+  /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
+
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
@@ -45,6 +52,7 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 function rowToArticle(row: Record<string, unknown>): Article {
+  const rawType = row.content_type ? String(row.content_type) : 'news';
   return {
     id: String(row.id),
     source_id: String(row.source_id),
@@ -65,6 +73,12 @@ function rowToArticle(row: Record<string, unknown>): Article {
       row.read_at !== null && row.read_at !== undefined
         ? Number(row.read_at)
         : null,
+    book_id: row.book_id ? String(row.book_id) : null,
+    chapter_index:
+      row.chapter_index !== null && row.chapter_index !== undefined
+        ? Number(row.chapter_index)
+        : null,
+    content_type: rawType === 'book' ? 'book' : 'news',
   };
 }
 
@@ -163,7 +177,7 @@ export class AppRepository {
     let seeded = false;
     if (seedPack) {
       const countRow = await this.db.getFirstAsync<{ cnt: number }>(
-        'SELECT COUNT(*) AS cnt FROM articles'
+        "SELECT COUNT(*) AS cnt FROM articles WHERE content_type = 'news'"
       );
       if ((countRow?.cnt ?? 0) === 0) {
         await this.upsertContentPack(seedPack, {
@@ -194,6 +208,27 @@ export class AppRepository {
         'ALTER TABLE articles ADD COLUMN read_at INTEGER'
       );
     }
+    if (!names.has('book_id')) {
+      await this.db.execAsync(
+        'ALTER TABLE articles ADD COLUMN book_id TEXT'
+      );
+    }
+    if (!names.has('chapter_index')) {
+      await this.db.execAsync(
+        'ALTER TABLE articles ADD COLUMN chapter_index INTEGER'
+      );
+    }
+    if (!names.has('content_type')) {
+      await this.db.execAsync(
+        "ALTER TABLE articles ADD COLUMN content_type TEXT NOT NULL DEFAULT 'news'"
+      );
+    }
+    await this.db.execAsync(
+      'CREATE INDEX IF NOT EXISTS idx_articles_book ON articles(book_id, chapter_index)'
+    );
+    await this.db.execAsync(
+      'CREATE INDEX IF NOT EXISTS idx_articles_content_type ON articles(content_type)'
+    );
   }
 
   private async ensureDefaultDecks(): Promise<void> {
@@ -403,6 +438,13 @@ export class AppRepository {
     const clauses: string[] = [];
     const params: unknown[] = [];
 
+    const contentType = filter?.contentType ?? 'news';
+    if (contentType === 'news') {
+      clauses.push("content_type = 'news'");
+    } else if (contentType === 'book') {
+      clauses.push("content_type = 'book'");
+    }
+
     if (filter?.language) {
       clauses.push('language = ?');
       params.push(filter.language);
@@ -420,6 +462,15 @@ export class AppRepository {
       clauses.push('(title LIKE ? OR title_vi LIKE ? OR source_name LIKE ?)');
       params.push(q, q, q);
     }
+    if (filter?.readStatus === 'read') {
+      clauses.push('is_read = 1');
+    } else if (filter?.readStatus === 'unread') {
+      clauses.push('is_read = 0');
+    }
+    if (filter?.date && filter.date.trim()) {
+      clauses.push('substr(published_at, 1, 10) = ?');
+      params.push(filter.date.trim());
+    }
 
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const limitSql = filter?.limit ? `LIMIT ${Math.max(1, Math.floor(filter.limit))}` : '';
@@ -428,6 +479,18 @@ export class AppRepository {
       params
     );
     return rows.map(rowToArticle);
+  }
+
+  async getAvailableArticleDates(): Promise<string[]> {
+    const rows = await this.db.getAllAsync<{ d: string }>(
+      `SELECT DISTINCT substr(published_at, 1, 10) AS d
+       FROM articles
+       WHERE content_type = 'news' AND published_at IS NOT NULL AND length(published_at) >= 10
+       ORDER BY d DESC`
+    );
+    return rows
+      .map((r) => String(r.d))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
   }
 
   async getArticleById(id: string): Promise<Article | null> {
@@ -443,6 +506,279 @@ export class AppRepository {
     await this.db.runAsync(
       'UPDATE articles SET is_read = ?, read_at = ? WHERE id = ?',
       [isRead ? 1 : 0, readAt, articleId]
+    );
+  }
+
+  // ============================================================
+  // Books & Chapters
+  // ============================================================
+
+  async upsertBookPack(
+    pack: BookPack
+  ): Promise<{ bookId: string; chaptersAdded: number; vocabAdded: number }> {
+    const now = Date.now();
+    const book = pack.book;
+    let chaptersAdded = 0;
+    let vocabAdded = 0;
+
+    await this.db.withTransactionAsync(async () => {
+      await this.db.runAsync(
+        `INSERT INTO books (
+          id, title, author, language, script, description, chapter_count,
+          last_chapter_id, last_paragraph_index, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          author = excluded.author,
+          language = excluded.language,
+          script = excluded.script,
+          description = excluded.description,
+          chapter_count = excluded.chapter_count,
+          updated_at = excluded.updated_at`,
+        [
+          book.id,
+          book.title,
+          book.author ?? '',
+          book.language,
+          book.script,
+          book.description ?? '',
+          book.chapter_count || pack.chapters.length,
+          book.created_at || new Date(now).toISOString(),
+          now,
+        ]
+      );
+
+      for (let i = 0; i < pack.chapters.length; i += 1) {
+        const ch = pack.chapters[i];
+        const chapterIndex =
+          typeof ch.chapter_index === 'number' && Number.isFinite(ch.chapter_index)
+            ? ch.chapter_index
+            : i + 1;
+        const res = await this.db.runAsync(
+          `INSERT INTO articles (
+            id, pack_id, source_id, source_name, language, script, url,
+            published_at, title, title_vi, level_summary_json, paragraphs_json,
+            created_at, book_id, chapter_index, content_type
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'book')
+          ON CONFLICT(id) DO UPDATE SET
+            pack_id = excluded.pack_id,
+            source_name = excluded.source_name,
+            title = excluded.title,
+            title_vi = excluded.title_vi,
+            level_summary_json = excluded.level_summary_json,
+            paragraphs_json = excluded.paragraphs_json,
+            book_id = excluded.book_id,
+            chapter_index = excluded.chapter_index,
+            content_type = 'book'`,
+          [
+            ch.id,
+            `book:${book.id}`,
+            ch.source_id || `book_${book.id}`,
+            ch.source_name || book.title,
+            ch.language || book.language,
+            ch.script || book.script,
+            ch.url ?? '',
+            ch.published_at || new Date(now).toISOString(),
+            ch.title,
+            ch.title_vi ?? '',
+            JSON.stringify(ch.level_summary ?? { dominant: null, counts: {} }),
+            JSON.stringify(ch.paragraphs ?? []),
+            now,
+            book.id,
+            chapterIndex,
+          ]
+        );
+        if (res.changes > 0) chaptersAdded += 1;
+      }
+
+      for (const [vid, entry] of Object.entries(pack.vocab ?? {})) {
+        const res = await this.db.runAsync(
+          `INSERT INTO vocab (
+            id, lemma, language, reading, simplified, traditional,
+            han_viet, level, pos, meanings_vi_json, meanings_en_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            reading = CASE WHEN excluded.reading <> '' THEN excluded.reading ELSE vocab.reading END,
+            simplified = COALESCE(excluded.simplified, vocab.simplified),
+            traditional = COALESCE(excluded.traditional, vocab.traditional),
+            han_viet = CASE WHEN excluded.han_viet <> '' THEN excluded.han_viet ELSE vocab.han_viet END,
+            level = COALESCE(excluded.level, vocab.level),
+            pos = CASE WHEN excluded.pos <> '' THEN excluded.pos ELSE vocab.pos END,
+            meanings_vi_json = CASE WHEN excluded.meanings_vi_json <> '[]' THEN excluded.meanings_vi_json ELSE vocab.meanings_vi_json END,
+            meanings_en_json = CASE WHEN excluded.meanings_en_json <> '[]' THEN excluded.meanings_en_json ELSE vocab.meanings_en_json END`,
+          [
+            vid,
+            entry.lemma,
+            entry.language,
+            entry.reading ?? '',
+            entry.simplified ?? null,
+            entry.traditional ?? null,
+            entry.han_viet ?? '',
+            entry.level ?? null,
+            entry.pos ?? '',
+            JSON.stringify(entry.meanings_vi ?? []),
+            JSON.stringify(entry.meanings_en ?? []),
+          ]
+        );
+        if (res.changes > 0) vocabAdded += 1;
+      }
+    });
+
+    return { bookId: book.id, chaptersAdded, vocabAdded };
+  }
+
+  private rowToBookWithProgress(row: Record<string, unknown>): BookWithProgress {
+    const importedCount = Number(row.imported_chapter_count ?? 0);
+    const declaredCount = Number(row.chapter_count ?? 0);
+    return {
+      id: String(row.id),
+      title: String(row.title),
+      author: String(row.author ?? ''),
+      language: String(row.language) as Language,
+      script: String(row.script) as ScriptType,
+      description: String(row.description ?? ''),
+      chapter_count: Math.max(declaredCount, importedCount),
+      created_at: String(row.created_at ?? ''),
+      last_chapter_id: row.last_chapter_id ? String(row.last_chapter_id) : null,
+      last_paragraph_index: Number(row.last_paragraph_index ?? 0),
+      read_chapter_count: Number(row.read_chapter_count ?? 0),
+      imported_chapter_count: importedCount,
+      last_chapter_index:
+        row.last_chapter_index !== null && row.last_chapter_index !== undefined
+          ? Number(row.last_chapter_index)
+          : null,
+      last_chapter_title: row.last_chapter_title
+        ? String(row.last_chapter_title)
+        : null,
+      updated_at: Number(row.updated_at ?? 0),
+    };
+  }
+
+  async getBooksWithProgress(language?: Language): Promise<BookWithProgress[]> {
+    const where = language ? 'WHERE b.language = ?' : '';
+    const params = language ? [language] : [];
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      `SELECT
+        b.*,
+        (SELECT COUNT(*) FROM articles a WHERE a.book_id = b.id AND a.content_type = 'book') AS imported_chapter_count,
+        (SELECT COUNT(*) FROM articles a WHERE a.book_id = b.id AND a.content_type = 'book' AND a.is_read = 1) AS read_chapter_count,
+        (SELECT a.chapter_index FROM articles a WHERE a.id = b.last_chapter_id LIMIT 1) AS last_chapter_index,
+        (SELECT a.title FROM articles a WHERE a.id = b.last_chapter_id LIMIT 1) AS last_chapter_title
+      FROM books b
+      ${where}
+      ORDER BY b.updated_at DESC`,
+      params
+    );
+    return rows.map((r) => this.rowToBookWithProgress(r));
+  }
+
+  async getBookById(bookId: string): Promise<BookWithProgress | null> {
+    const row = await this.db.getFirstAsync<Record<string, unknown>>(
+      `SELECT
+        b.*,
+        (SELECT COUNT(*) FROM articles a WHERE a.book_id = b.id AND a.content_type = 'book') AS imported_chapter_count,
+        (SELECT COUNT(*) FROM articles a WHERE a.book_id = b.id AND a.content_type = 'book' AND a.is_read = 1) AS read_chapter_count,
+        (SELECT a.chapter_index FROM articles a WHERE a.id = b.last_chapter_id LIMIT 1) AS last_chapter_index,
+        (SELECT a.title FROM articles a WHERE a.id = b.last_chapter_id LIMIT 1) AS last_chapter_title
+      FROM books b
+      WHERE b.id = ?
+      LIMIT 1`,
+      [bookId]
+    );
+    return row ? this.rowToBookWithProgress(row) : null;
+  }
+
+  async getBookChapters(bookId: string): Promise<Article[]> {
+    const rows = await this.db.getAllAsync<Record<string, unknown>>(
+      `SELECT * FROM articles
+       WHERE book_id = ? AND content_type = 'book'
+       ORDER BY COALESCE(chapter_index, 0) ASC, published_at ASC, id ASC`,
+      [bookId]
+    );
+    return rows.map(rowToArticle);
+  }
+
+  async updateBookProgress(
+    bookId: string,
+    chapterId: string,
+    paragraphIndex: number = 0
+  ): Promise<void> {
+    const safeIdx = Math.max(0, Math.floor(paragraphIndex));
+    await this.db.runAsync(
+      `UPDATE books
+       SET last_chapter_id = ?, last_paragraph_index = ?, updated_at = ?
+       WHERE id = ?`,
+      [chapterId, safeIdx, Date.now(), bookId]
+    );
+  }
+
+  async deleteBook(bookId: string): Promise<void> {
+    await this.db.withTransactionAsync(async () => {
+      await this.db.runAsync(
+        "DELETE FROM articles WHERE book_id = ? AND content_type = 'book'",
+        [bookId]
+      );
+      await this.db.runAsync('DELETE FROM books WHERE id = ?', [bookId]);
+    });
+  }
+
+  // ============================================================
+  // Sentence Analyses Cache (Offline / Gemini AI)
+  // ============================================================
+
+  async getSentenceAnalysis(
+    sentenceKey: string
+  ): Promise<SentenceAnalysis | null> {
+    const row = await this.db.getFirstAsync<{
+      analysis_json: string;
+      source: string;
+      updated_at: string;
+    }>(
+      'SELECT analysis_json, source, updated_at FROM sentence_analyses WHERE sentence_key = ?',
+      [sentenceKey]
+    );
+    if (!row) return null;
+    const parsed = safeJsonParse<SentenceAnalysis | null>(
+      row.analysis_json,
+      null
+    );
+    if (!parsed) return null;
+    return {
+      ...parsed,
+      source: row.source === 'ai' ? 'ai' : 'offline',
+      updated_at: row.updated_at || parsed.updated_at,
+    };
+  }
+
+  async saveSentenceAnalysis(
+    sentenceKey: string,
+    sentenceText: string,
+    language: Language,
+    script: ScriptType,
+    analysis: SentenceAnalysis
+  ): Promise<void> {
+    const updatedAt = analysis.updated_at || new Date().toISOString();
+    const payload: SentenceAnalysis = {
+      ...analysis,
+      updated_at: updatedAt,
+    };
+    await this.db.runAsync(
+      `INSERT INTO sentence_analyses (
+        sentence_key, sentence_text, language, script, analysis_json, source, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(sentence_key) DO UPDATE SET
+        analysis_json = excluded.analysis_json,
+        source = excluded.source,
+        updated_at = excluded.updated_at`,
+      [
+        sentenceKey,
+        sentenceText,
+        language,
+        script,
+        JSON.stringify(payload),
+        payload.source,
+        updatedAt,
+      ]
     );
   }
 
@@ -490,6 +826,10 @@ export class AppRepository {
       params.push(q, q, q, q, q, q, q);
     }
 
+    clauses.push(
+      "NOT (LOWER(COALESCE(v.pos, '')) IN ('proper_noun', 'name', 'place', 'org', 'number', 'foreign', 'symbol', 'punct') AND v.level IS NULL)"
+    );
+
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const limit = filter?.limit ? Math.max(1, Math.floor(filter.limit)) : 200;
     const offset = filter?.offset ? Math.max(0, Math.floor(filter.offset)) : 0;
@@ -499,11 +839,17 @@ export class AppRepository {
        FROM vocab v
        LEFT JOIN word_status ws ON ws.vocab_id = v.id
        ${where}
-       ORDER BY v.level ASC, v.lemma ASC
-       LIMIT ? OFFSET ?`,
-      [...params, limit, offset]
+       ORDER BY v.level ASC, v.lemma ASC`,
+      params
     );
-    return rows.map((r) => this.rowToVocabWithStatus(r));
+    return rows
+      .map((r) => this.rowToVocabWithStatus(r))
+      .filter(
+        (entry) =>
+          !VOCAB_DIGIT_RE.test(entry.lemma) &&
+          VOCAB_CJK_KANA_RE.test(entry.lemma)
+      )
+      .slice(offset, offset + limit);
   }
 
   private rowToVocabWithStatus(row: Record<string, unknown>): VocabWithStatus {
@@ -987,6 +1333,12 @@ export class AppRepository {
           ? map.darkMode === 'true'
           : DEFAULT_SETTINGS.darkMode,
       lastSyncAt: map.lastSyncAt ? map.lastSyncAt : null,
+      geminiApiKey: map.geminiApiKey ?? DEFAULT_SETTINGS.geminiApiKey,
+      geminiModel:
+        map.geminiModel && map.geminiModel.trim().length > 0
+          ? map.geminiModel.trim()
+          : DEFAULT_SETTINGS.geminiModel,
+      bookServerUrl: map.bookServerUrl ?? DEFAULT_SETTINGS.bookServerUrl,
     };
   }
 
@@ -1010,9 +1362,12 @@ export class AppRepository {
   }
 
   async getStorageStats(): Promise<StorageStats> {
-    const [articles, vocab, decks, cards, logs, packs, settings] =
+    const [articles, books, vocab, decks, cards, logs, packs, settings] =
       await Promise.all([
-        this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM articles'),
+        this.db.getFirstAsync<{ cnt: number }>(
+          "SELECT COUNT(*) AS cnt FROM articles WHERE content_type = 'news'"
+        ),
+        this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM books'),
         this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM vocab'),
         this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM decks'),
         this.db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM cards'),
@@ -1023,6 +1378,7 @@ export class AppRepository {
 
     return {
       articleCount: articles?.cnt ?? 0,
+      bookCount: books?.cnt ?? 0,
       vocabCount: vocab?.cnt ?? 0,
       deckCount: decks?.cnt ?? 0,
       cardCount: cards?.cnt ?? 0,

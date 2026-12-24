@@ -18,7 +18,7 @@ _JIEBA_POS_MAP = {
     "nr": "name",
     "ns": "place",
     "nt": "org",
-    "nz": "noun",
+    "nz": "proper_noun",
     "ng": "noun",
     "t": "time",
     "s": "space",

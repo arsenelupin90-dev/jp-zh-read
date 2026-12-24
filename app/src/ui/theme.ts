@@ -345,7 +345,6 @@ export function getStatusLabel(status: WordStatusKey): string {
 
 export const NEWSPAPER_SOURCES = [
   { id: 'asahi', name: '朝日新聞', label: 'Asahi (朝日新聞)', language: 'ja' as const, script: 'ja' as const },
-  { id: 'mainichi', name: '毎日新聞', label: 'Mainichi (毎日新聞)', language: 'ja' as const, script: 'ja' as const },
   { id: 'jiji', name: '時事通信', label: 'Jiji (時事通信)', language: 'ja' as const, script: 'ja' as const },
   { id: 'sankei', name: '産経新聞', label: 'Sankei (産経新聞)', language: 'ja' as const, script: 'ja' as const },
   { id: 'thepaper', name: '澎湃新闻', label: '澎湃新闻', language: 'zh' as const, script: 'zh-Hans' as const },

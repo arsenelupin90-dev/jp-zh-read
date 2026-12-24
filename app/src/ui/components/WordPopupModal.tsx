@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -52,6 +53,10 @@ interface WordPopupModalProps {
   onChangeStatus?: (vocabId: string, status: WordStatus) => Promise<void> | void;
   onAddToDeck: (deckId: string, ctx: WordPopupContext) => Promise<boolean>;
   hasCardInDeck?: (deckId: string, vocabId: string) => Promise<boolean>;
+  canPrevWord?: boolean;
+  canNextWord?: boolean;
+  onPrevWord?: () => void;
+  onNextWord?: () => void;
 }
 
 export function WordPopupModal({
@@ -64,12 +69,65 @@ export function WordPopupModal({
   onClose,
   onAddToDeck,
   hasCardInDeck,
+  canPrevWord,
+  canNextWord,
+  onPrevWord,
+  onNextWord,
 }: WordPopupModalProps) {
   const [showDeckPicker, setShowDeckPicker] = useState(false);
   const [addingDeckId, setAddingDeckId] = useState<string | null>(null);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
   const [existingDeckIds, setExistingDeckIds] = useState<Record<string, boolean>>({});
   const [speaking, setSpeaking] = useState(false);
+
+  // Refs so PanResponder never captures stale closures
+  const onCloseRef = useRef(onClose);
+  const onPrevWordRef = useRef(onPrevWord);
+  const onNextWordRef = useRef(onNextWord);
+  const canPrevWordRef = useRef(canPrevWord);
+  const canNextWordRef = useRef(canNextWord);
+  const showDeckPickerRef = useRef(showDeckPicker);
+
+  onCloseRef.current = onClose;
+  onPrevWordRef.current = onPrevWord;
+  onNextWordRef.current = onNextWord;
+  canPrevWordRef.current = canPrevWord;
+  canNextWordRef.current = canNextWord;
+  showDeckPickerRef.current = showDeckPicker;
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dx) > 18 || Math.abs(g.dy) > 22,
+      onMoveShouldSetPanResponderCapture: (_, g) => {
+        const absDx = Math.abs(g.dx);
+        const absDy = Math.abs(g.dy);
+        if (absDx > 18 && absDx > absDy) return true;
+        if (!showDeckPickerRef.current && absDy > 22 && absDy > absDx) {
+          return true;
+        }
+        return false;
+      },
+      onPanResponderRelease: (_, g) => {
+        const absDx = Math.abs(g.dx);
+        const absDy = Math.abs(g.dy);
+        if (g.dx < -45 && absDx > absDy) {
+          if (canPrevWordRef.current !== false) {
+            onPrevWordRef.current?.();
+          }
+        } else if (g.dx > 45 && absDx > absDy) {
+          if (canNextWordRef.current !== false) {
+            onNextWordRef.current?.();
+          }
+        } else if (g.dy < -55 && absDy > absDx) {
+          setShowDeckPicker(true);
+        } else if (g.dy > 55 && absDy > absDx) {
+          onCloseRef.current();
+        }
+      },
+    })
+  ).current;
 
   const effectiveVocabId =
     context?.vocabId ??
@@ -155,6 +213,7 @@ export function WordPopupModal({
       <View style={[styles.backdrop, { backgroundColor: theme.backdrop }]}>
         <Pressable style={styles.dismissArea} onPress={onClose} />
         <View
+          {...panResponder.panHandlers}
           style={[
             styles.sheet,
             {
@@ -164,6 +223,62 @@ export function WordPopupModal({
           ]}
         >
           <View style={[styles.handle, { backgroundColor: theme.border }]} />
+
+          {/* Compact navigation + 4-way swipe hint */}
+          <View style={styles.navHintRow}>
+            {onPrevWord ? (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                disabled={canPrevWord === false}
+                onPress={onPrevWord}
+                hitSlop={8}
+                style={[
+                  styles.navArrowBtn,
+                  {
+                    backgroundColor: theme.surfaceAlt,
+                    opacity: canPrevWord === false ? 0.35 : 1,
+                  },
+                ]}
+                accessibilityLabel="Từ bên trái"
+              >
+                <Text style={[styles.navArrowText, { color: theme.text }]}>
+                  ‹
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.navArrowSpacer} />
+            )}
+
+            <Text
+              numberOfLines={1}
+              style={[styles.gestureHintText, { color: theme.textMuted }]}
+            >
+              Vuốt ←/→ chuyển từ · ↑ thêm thẻ · ↓ đóng
+            </Text>
+
+            {onNextWord ? (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                disabled={canNextWord === false}
+                onPress={onNextWord}
+                hitSlop={8}
+                style={[
+                  styles.navArrowBtn,
+                  {
+                    backgroundColor: theme.surfaceAlt,
+                    opacity: canNextWord === false ? 0.35 : 1,
+                  },
+                ]}
+                accessibilityLabel="Từ bên phải"
+              >
+                <Text style={[styles.navArrowText, { color: theme.text }]}>
+                  ›
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.navArrowSpacer} />
+            )}
+          </View>
 
           <ScrollView
             showsVerticalScrollIndicator={false}
@@ -310,33 +425,6 @@ export function WordPopupModal({
               )}
             </View>
 
-            {/* Context sentence preview (when opened from article reader) */}
-            {context.sentenceText ? (
-              <View
-                style={[
-                  styles.exampleBox,
-                  {
-                    backgroundColor: theme.readerBackground,
-                    borderColor: theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>
-                  NGỮ CẢNH TRONG BÀI
-                </Text>
-                <Text style={[styles.exampleOriginal, { color: theme.text }]}>
-                  {context.sentenceText}
-                </Text>
-                {context.sentenceTranslationVi ? (
-                  <Text
-                    style={[styles.exampleVi, { color: theme.textSecondary }]}
-                  >
-                    {context.sentenceTranslationVi}
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-
             {/* Feedback banner */}
             {addedFeedback ? (
               <View style={[styles.feedbackBar, { backgroundColor: theme.successBg }]}>
@@ -458,7 +546,37 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     alignSelf: 'center',
-    marginBottom: spacing.md,
+    marginBottom: spacing.xs + 2,
+  },
+  navHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.xl,
+    marginBottom: spacing.sm,
+    gap: spacing.sm,
+  },
+  navArrowBtn: {
+    width: 28,
+    height: 24,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navArrowSpacer: {
+    width: 28,
+    height: 24,
+  },
+  navArrowText: {
+    fontSize: 18,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  gestureHintText: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '500',
   },
   scrollContent: {
     paddingHorizontal: spacing.xl,
@@ -567,21 +685,6 @@ const styles = StyleSheet.create({
   meaningEmpty: {
     ...typography.body,
     fontStyle: 'italic',
-  },
-  exampleBox: {
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  exampleOriginal: {
-    fontSize: 16,
-    lineHeight: 24,
-    marginBottom: 4,
-  },
-  exampleVi: {
-    fontSize: 13.5,
-    lineHeight: 20,
   },
   feedbackBar: {
     flexDirection: 'row',

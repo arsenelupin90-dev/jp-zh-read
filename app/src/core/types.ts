@@ -6,7 +6,6 @@ export type Language = 'ja' | 'zh';
 export type ScriptType = 'ja' | 'zh-Hans' | 'zh-Hant';
 export type SourceId =
   | 'asahi'
-  | 'mainichi'
   | 'jiji'
   | 'sankei'
   | 'thepaper'
@@ -63,11 +62,33 @@ export interface Token {
   vid: string | null;
 }
 
+export interface SentenceClause {
+  text: string;
+  role: string;
+  meaning_vi: string;
+}
+
+export interface SentenceGrammarPoint {
+  pattern: string;
+  explanation: string;
+  level?: string | null;
+}
+
+export interface SentenceAnalysis {
+  reading_full: string;
+  translation_vi: string;
+  clauses: SentenceClause[];
+  grammar_points: SentenceGrammarPoint[];
+  source: 'offline' | 'ai';
+  updated_at?: string;
+}
+
 export interface Sentence {
   index: number;
   text: string;
   translation_vi: string;
   tokens: Token[];
+  analysis?: SentenceAnalysis | null;
 }
 
 export interface Paragraph {
@@ -92,6 +113,67 @@ export interface Article {
   /** Local-only offline reading progress flags */
   is_read?: boolean;
   read_at?: number | null;
+  /** Book chapter metadata (optional; defaults to news) */
+  book_id?: string | null;
+  chapter_index?: number | null;
+  content_type?: 'news' | 'book';
+}
+
+export interface Book {
+  id: string;
+  title: string;
+  author: string;
+  language: Language;
+  script: ScriptType;
+  description: string;
+  chapter_count: number;
+  created_at: string;
+}
+
+export interface BookWithProgress extends Book {
+  last_chapter_id: string | null;
+  last_paragraph_index: number;
+  read_chapter_count: number;
+  imported_chapter_count: number;
+  last_chapter_index: number | null;
+  last_chapter_title: string | null;
+  updated_at: number;
+}
+
+export interface BookPack {
+  schema_version: number;
+  pack_type: 'book';
+  generated_at: string;
+  book: Book;
+  chapters: Article[];
+  vocab: Record<string, VocabEntry>;
+}
+
+export interface BooksManifestEntry {
+  id: string;
+  title: string;
+  author: string;
+  language: Language;
+  script: ScriptType;
+  chapter_count: number;
+  url: string;
+  sha256: string;
+  size_bytes: number;
+}
+
+export interface BooksManifest {
+  schema_version: number;
+  updated_at: string;
+  books: BooksManifestEntry[];
+}
+
+export interface BookImportResult {
+  ok: boolean;
+  bookId?: string;
+  title?: string;
+  chaptersAdded: number;
+  vocabAdded: number;
+  error?: string;
 }
 
 export interface VocabEntry {
@@ -138,15 +220,6 @@ export const NEWSPAPER_SOURCES: NewspaperSourceInfo[] = [
     script: 'ja',
     labelVi: 'Nhật Bản',
     url: 'https://www.asahi.com',
-  },
-  {
-    id: 'mainichi',
-    name: '毎日新聞',
-    shortName: 'Mainichi',
-    language: 'ja',
-    script: 'ja',
-    labelVi: 'Nhật Bản',
-    url: 'https://mainichi.jp',
   },
   {
     id: 'jiji',
@@ -222,6 +295,9 @@ export interface ArticleFilter {
   sourceId?: string;
   search?: string;
   limit?: number;
+  readStatus?: 'all' | 'read' | 'unread';
+  date?: string;
+  contentType?: 'news' | 'book' | 'all';
 }
 
 export interface VocabFilter {
@@ -422,6 +498,9 @@ export interface AppSettings {
   hiddenHighlightLevels: string[];
   darkMode: boolean;
   lastSyncAt: string | null;
+  geminiApiKey: string;
+  geminiModel: string;
+  bookServerUrl: string;
 }
 
 export interface SyncedPackRecord {
@@ -445,6 +524,7 @@ export interface SyncResult {
 
 export interface StorageStats {
   articleCount: number;
+  bookCount: number;
   vocabCount: number;
   deckCount: number;
   cardCount: number;

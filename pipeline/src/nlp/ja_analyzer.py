@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 # Japanese sentence splitter: split after 。！？!? including trailing closing quotes
 _JA_SENT_SPLIT_RE = re.compile(r"([。！？!?]+[」』）】\)]*)")
 _JA_PUNCT_CHARS = set("。、．，！？!?「」『』（）()【】［］[]《》〈〉・…―—–-〜～：:；;\"'“”‘’/\\|@#%^&*_+=<>~` \t\n\r\u3000")
+_DIGIT_RE = re.compile(r"[0-9０-９]")
 _KATA_START = 0x30A1
 _KATA_END = 0x30F6
 _HIRA_OFFSET = 0x60
@@ -150,6 +151,7 @@ class JapaneseAnalyzer:
                 continue
             feat = word.feature
             pos1 = getattr(feat, "pos1", "") or ""
+            pos2 = getattr(feat, "pos2", "") or ""
             punct = pos1 in ("補助記号", "空白") or (pos1 == "記号" and is_punctuation(surface)) or is_punctuation(surface)
             if punct:
                 tokens.append(AnalyzedToken(surface=surface, lemma=surface, reading="", is_punct=True, pos="punct"))
@@ -172,7 +174,12 @@ class JapaneseAnalyzer:
             else:
                 reading = ""
 
-            pos = _UNIDIC_POS_MAP.get(pos1, pos1 or "other")
+            if pos2 == "固有名詞":
+                pos = "proper_noun"
+            elif pos2 == "数詞" and _DIGIT_RE.search(surface):
+                pos = "number"
+            else:
+                pos = _UNIDIC_POS_MAP.get(pos1, pos1 or "other")
             tokens.append(
                 AnalyzedToken(
                     surface=surface,
@@ -190,7 +197,9 @@ class JapaneseAnalyzer:
             surface = tok.surface
             if not surface or surface.isspace():
                 continue
-            pos1 = tok.part_of_speech.split(",")[0]
+            pos_parts = tok.part_of_speech.split(",")
+            pos1 = pos_parts[0]
+            pos2 = pos_parts[1] if len(pos_parts) > 1 else ""
             punct = pos1 in ("記号", "補助記号") or is_punctuation(surface)
             if punct:
                 tokens.append(AnalyzedToken(surface=surface, lemma=surface, reading="", is_punct=True, pos="punct"))
@@ -202,7 +211,12 @@ class JapaneseAnalyzer:
                     surface if re.fullmatch(r"[\u3040-\u309Fー]+", surface) else ""
                 )
             )
-            pos = _UNIDIC_POS_MAP.get(pos1, pos1 or "other")
+            if pos2 == "固有名詞":
+                pos = "proper_noun"
+            elif pos2 == "数詞" and _DIGIT_RE.search(surface):
+                pos = "number"
+            else:
+                pos = _UNIDIC_POS_MAP.get(pos1, pos1 or "other")
             tokens.append(AnalyzedToken(surface=surface, lemma=lemma, reading=reading, is_punct=False, pos=pos))
         return tokens
 

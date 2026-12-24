@@ -16,6 +16,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hiddenHighlightLevels: [],
   darkMode: false,
   lastSyncAt: null,
+  geminiApiKey: '',
+  geminiModel: 'gemini-2.5-flash',
+  bookServerUrl: '',
 };
 
 export const SCHEMA_SQL = `
@@ -34,13 +37,40 @@ CREATE TABLE IF NOT EXISTS articles (
   paragraphs_json TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   is_read INTEGER NOT NULL DEFAULT 0,
-  read_at INTEGER
+  read_at INTEGER,
+  book_id TEXT,
+  chapter_index INTEGER,
+  content_type TEXT NOT NULL DEFAULT 'news'
 );
 
 CREATE INDEX IF NOT EXISTS idx_articles_language ON articles(language);
 CREATE INDEX IF NOT EXISTS idx_articles_script ON articles(script);
 CREATE INDEX IF NOT EXISTS idx_articles_source ON articles(source_id);
 CREATE INDEX IF NOT EXISTS idx_articles_published ON articles(published_at DESC);
+
+CREATE TABLE IF NOT EXISTS books (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT '',
+  language TEXT NOT NULL,
+  script TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  chapter_count INTEGER NOT NULL DEFAULT 0,
+  last_chapter_id TEXT,
+  last_paragraph_index INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sentence_analyses (
+  sentence_key TEXT PRIMARY KEY,
+  sentence_text TEXT NOT NULL,
+  language TEXT NOT NULL,
+  script TEXT NOT NULL,
+  analysis_json TEXT NOT NULL,
+  source TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS vocab (
   id TEXT PRIMARY KEY,

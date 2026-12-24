@@ -7,5 +7,6 @@ app/.expo-verify-dist/
 
 # Python pipeline caches
 pipeline/cache/
+pipeline/books_out/
 **/__pycache__/
 .pytest_cache/

@@ -10,6 +10,7 @@ from pipeline.src.packager import (
     Packager,
     build_demo_articles,
     compute_level_summary,
+    should_exclude_from_vocab,
     write_pack_and_manifest,
 )
 from pipeline.src.translator import TranslatorService
@@ -150,3 +151,93 @@ def test_level_summary_deduplicates_by_unique_vid():
     )
     assert ls["total_leveled"] == len(unique_vids)
     assert ls["dominant"] != "HSK1" or expected["HSK1"] == max(expected.values())
+
+
+def test_vocab_exclusion_filters_digits_latin_and_unleveled_proper_nouns():
+    # Direct helper checks
+    assert should_exclude_from_vocab("0050", "0050", "number", None) is True
+    assert should_exclude_from_vocab("2026", "2026", "number", None) is True
+    assert should_exclude_from_vocab("28岁", "28岁", "noun", None) is True
+    assert should_exclude_from_vocab("18.75%", "18.75%", "noun", None) is True
+    assert should_exclude_from_vocab("３００", "３００", "number", None) is True
+    assert should_exclude_from_vocab("Nurhidayah", "Nurhidayah", "foreign", None) is True
+    assert should_exclude_from_vocab("OHCA", "OHCA", "noun", None) is True
+    assert should_exclude_from_vocab("张三", "张三", "name", None) is True
+    assert should_exclude_from_vocab("西湖", "西湖", "place", None) is True
+    assert should_exclude_from_vocab("新华社", "新华社", "org", None) is True
+    assert should_exclude_from_vocab("タカイチ", "高市", "proper_noun", None) is True
+
+    # Leveled proper nouns / real words without digits MUST be kept
+    assert should_exclude_from_vocab("日本", "日本", "proper_noun", "N5") is False
+    assert should_exclude_from_vocab("中国", "中国", "place", "HSK1") is False
+    assert should_exclude_from_vocab("经济", "经济", "noun", "HSK3") is False
+
+    # End-to-end Packager test (both ZH and JA)
+    zh_raw = RawArticle(
+        source_id="zaobao",
+        source_name="联合早报",
+        language="zh",
+        script="zh-Hans",
+        url="https://www.zaobao.com.sg/demo/vocab-filter-zh",
+        published_at="2026-12-24T00:00:00Z",
+        title="2026年经济观察",
+        paragraphs=[
+            "2026年，Nurhidayah和张三在中国探讨0050基金和经济问题。"
+        ],
+    )
+    ja_raw = RawArticle(
+        source_id="asahi",
+        source_name="朝日新聞",
+        language="ja",
+        script="ja",
+        url="https://www.asahi.com/demo/vocab-filter-ja",
+        published_at="2026-12-24T00:00:00Z",
+        title="2026年の日本経済",
+        paragraphs=[
+            "2026年に日本政府はAIと300億円の経済計画を発表した。高市首相は東京で会議を開いた。"
+        ],
+    )
+    packager = Packager(translator=None)
+    pack = packager.build_pack([zh_raw, ja_raw], pack_date="2026-12-24", backfill_vocab_limit=0)
+    validate_content_pack(pack)
+
+    vocab = pack["vocab"]
+    # Excluded from vocab
+    assert "zh:0050" not in vocab
+    assert "zh:2026" not in vocab
+    assert "zh:Nurhidayah" not in vocab
+    assert "ja:2026" not in vocab
+    assert "ja:300" not in vocab
+    assert "ja:AI" not in vocab
+    assert "ja:タカイチ" not in vocab
+
+    # Real HSK/JLPT words kept
+    assert "zh:经济" in vocab
+    assert vocab["zh:经济"]["level"] == "HSK3"
+    assert "zh:中国" in vocab
+    assert vocab["zh:中国"]["level"] == "HSK1"
+    assert "ja:日本" in vocab
+    assert vocab["ja:日本"]["level"] in {"N5", "N4", "N3", "N2", "N1"}
+    assert "ja:経済" in vocab
+    assert vocab["ja:経済"]["level"] == "N3"
+
+    # Verify excluded tokens remain in article text with p=False, vid=None, lvl=None
+    zh_tokens = pack["articles"][0]["paragraphs"][0]["sentences"][0]["tokens"]
+    nur_tok = next((t for t in zh_tokens if "Nurhidayah" in t["s"]), None)
+    assert nur_tok is not None
+    assert nur_tok["p"] is False
+    assert nur_tok["vid"] is None
+    assert nur_tok["lvl"] is None
+
+    tok_0050 = next((t for t in zh_tokens if t["s"] == "0050"), None)
+    assert tok_0050 is not None
+    assert tok_0050["p"] is False
+    assert tok_0050["vid"] is None
+    assert tok_0050["lvl"] is None
+
+    ja_tokens = pack["articles"][1]["paragraphs"][0]["sentences"][1]["tokens"]
+    takaichi_tok = next((t for t in ja_tokens if t["s"] == "高市"), None)
+    assert takaichi_tok is not None
+    assert takaichi_tok["p"] is False
+    assert takaichi_tok["vid"] is None
+    assert takaichi_tok["lvl"] is None

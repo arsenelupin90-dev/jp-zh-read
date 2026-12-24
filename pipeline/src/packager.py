@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 import logging
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +27,35 @@ logger = logging.getLogger(__name__)
 
 ZH_LEVEL_ORDER = ("HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "HSK7-9")
 JA_LEVEL_ORDER = ("N5", "N4", "N3", "N2", "N1")
+
+_DIGIT_RE = re.compile(r"[0-9０-９]")
+_CJK_KANA_RE = re.compile(r"[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]")
+_EXCLUDED_UNLEVELED_POS = frozenset({
+    "proper_noun",
+    "name",
+    "place",
+    "org",
+    "number",
+    "foreign",
+    "symbol",
+    "punct",
+})
+
+
+def should_exclude_from_vocab(
+    lemma: str,
+    surface: str,
+    pos: str,
+    level: Optional[str],
+) -> bool:
+    """Exclude digits/numbers, pure Latin/ASCII tokens, and non-leveled proper nouns/symbols."""
+    if _DIGIT_RE.search(lemma or "") or _DIGIT_RE.search(surface or ""):
+        return True
+    if not _CJK_KANA_RE.search(lemma or "") or not _CJK_KANA_RE.search(surface or ""):
+        return True
+    if level is None and (pos or "") in _EXCLUDED_UNLEVELED_POS:
+        return True
+    return False
 
 
 def sha1_of_url(url: str) -> str:
@@ -177,15 +207,31 @@ class Packager:
                             })
                             continue
                         vid = f"ja:{tok.lemma}"
-                        if vid not in vocab:
-                            vocab[vid] = self.dict_lookup.lookup_ja(
+                        if vid in vocab:
+                            entry = vocab[vid]
+                        else:
+                            entry = self.dict_lookup.lookup_ja(
                                 lemma=tok.lemma,
                                 surface=tok.surface,
                                 default_reading=tok.reading,
                                 default_pos=tok.pos,
                             )
-                        entry = vocab[vid]
                         lvl = entry.get("level")
+                        pos_for_check = tok.pos if tok.pos in _EXCLUDED_UNLEVELED_POS else (entry.get("pos") or tok.pos)
+                        if should_exclude_from_vocab(tok.lemma, tok.surface, pos_for_check, lvl) or should_exclude_from_vocab(
+                            tok.lemma, tok.surface, entry.get("pos") or "", lvl
+                        ):
+                            tokens_out.append({
+                                "s": tok.surface,
+                                "l": tok.lemma,
+                                "r": tok.reading or entry.get("reading", ""),
+                                "p": False,
+                                "lvl": None,
+                                "vid": None,
+                            })
+                            continue
+                        if vid not in vocab:
+                            vocab[vid] = entry
                         if lvl and vid not in seen_vocab_levels:
                             seen_vocab_levels[vid] = lvl
                         tokens_out.append({
@@ -211,15 +257,31 @@ class Packager:
                             continue
                         # Canonical vocab key uses Simplified so zh-Hans and zh-Hant share entries
                         vid = f"zh:{tok.simplified}"
-                        if vid not in vocab:
-                            vocab[vid] = self.dict_lookup.lookup_zh(
+                        if vid in vocab:
+                            entry = vocab[vid]
+                        else:
+                            entry = self.dict_lookup.lookup_zh(
                                 simplified=tok.simplified,
                                 traditional=tok.traditional,
                                 reading=tok.reading,
                                 default_pos=tok.pos,
                             )
-                        entry = vocab[vid]
                         lvl = entry.get("level")
+                        pos_for_check = tok.pos if tok.pos in _EXCLUDED_UNLEVELED_POS else (entry.get("pos") or tok.pos)
+                        if should_exclude_from_vocab(tok.simplified, tok.surface, pos_for_check, lvl) or should_exclude_from_vocab(
+                            tok.simplified, tok.surface, entry.get("pos") or "", lvl
+                        ):
+                            tokens_out.append({
+                                "s": tok.surface,
+                                "l": tok.simplified,
+                                "r": tok.reading or entry.get("reading", ""),
+                                "p": False,
+                                "lvl": None,
+                                "vid": None,
+                            })
+                            continue
+                        if vid not in vocab:
+                            vocab[vid] = entry
                         if lvl and vid not in seen_vocab_levels:
                             seen_vocab_levels[vid] = lvl
                         tokens_out.append({

@@ -19,6 +19,7 @@ interface RubyTokenProps {
   selected?: boolean;
   fontSize?: number;
   onPress?: (token: Token) => void;
+  onLongPress?: (token: Token) => void;
 }
 
 function shouldShowRubyForToken(token: Token): boolean {
@@ -37,6 +38,7 @@ export const RubyToken = React.memo(function RubyToken({
   selected = false,
   fontSize = typography.readerToken.fontSize,
   onPress,
+  onLongPress,
 }: RubyTokenProps) {
   const isInteractive = !token.p && Boolean(token.s.trim());
   const rubyVisible = showRuby && shouldShowRubyForToken(token);
@@ -108,14 +110,16 @@ export const RubyToken = React.memo(function RubyToken({
     </View>
   );
 
-  if (!isInteractive || !onPress) {
+  if (!isInteractive || (!onPress && !onLongPress)) {
     return content;
   }
 
   return (
     <TouchableOpacity
       activeOpacity={0.6}
-      onPress={() => onPress(token)}
+      onPress={onPress ? () => onPress(token) : undefined}
+      onLongPress={onLongPress ? () => onLongPress(token) : undefined}
+      delayLongPress={360}
       hitSlop={{ top: 4, bottom: 4, left: 1, right: 1 }}
     >
       {content}
