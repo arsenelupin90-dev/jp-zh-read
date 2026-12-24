@@ -4,13 +4,16 @@ from __future__ import annotations
 import logging
 import re
 import shutil
+import warnings
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, Tag, XMLParsedAsHTMLWarning
+
+warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
 logger = logging.getLogger(__name__)
 
@@ -89,11 +92,72 @@ def _count_cjk_kana(text: str) -> int:
     return len(_CJK_KANA_RE.findall(text or ""))
 
 
+_VERTICAL_PUNCT_MAP = str.maketrans({
+    "﹁": "「",
+    "﹂": "」",
+    "﹃": "『",
+    "﹄": "』",
+    "︻": "【",
+    "︼": "】",
+    "︵": "（",
+    "︶": "）",
+    "︷": "｛",
+    "︸": "｝",
+    "︹": "〔",
+    "︺": "〕",
+    "︽": "《",
+    "︾": "》",
+    "︿": "〈",
+    "﹀": "〉",
+    "︗": "〖",
+    "︘": "〗",
+})
+_KATAKANA_DASH_RE_LEFT = re.compile(r"(?<=[\u30A0-\u30FF])︱")
+_KATAKANA_DASH_RE_RIGHT = re.compile(r"︱(?=[\u30A0-\u30FF])")
+_FAN_RIP_RE = re.compile(r"^[\s【︻\[（(]*以下作品由.{0,40}制作[\s】︼\]）)]*$")
+_GENERIC_CHAPTER_TITLE_RE = re.compile(r"^Chương\s+\d+$")
+_STANDALONE_SPECIAL_TITLE_RE = re.compile(
+    r"^(?:プロローグ|エピローグ|序章|終章|あとがき|まえがき|前書き|序言|楔子|尾声|尾聲|後記|后记|前言|引子|作者简介|作者簡介|作者序)$"
+)
+_FRONT_BACK_TITLES = frozenset({
+    "作者简介",
+    "作者簡介",
+    "作者序",
+    "序言",
+    "前言",
+    "引子",
+    "楔子",
+    "后记",
+    "後記",
+    "あとがき",
+    "まえがき",
+    "前書き",
+    "プロローグ",
+    "エピローグ",
+})
+_KANJI_CHAPTER_MAP: Dict[str, int] = {
+    "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
+    "十一": 11, "十二": 12, "十三": 13, "十四": 14, "十五": 15, "十六": 16, "十七": 17, "十八": 18, "十九": 19, "二十": 20,
+    "二十一": 21, "二十二": 22, "二十三": 23, "二十四": 24, "二十五": 25, "二十六": 26, "二十七": 27, "二十八": 28, "二十九": 29, "三十": 30,
+}
+
+
+def _normalize_vertical_punctuation(text: str) -> str:
+    if not text:
+        return ""
+    if "︱" in text:
+        text = _KATAKANA_DASH_RE_LEFT.sub("ー", text)
+        text = _KATAKANA_DASH_RE_RIGHT.sub("ー", text)
+        text = text.replace("︱", "—")
+    return text.translate(_VERTICAL_PUNCT_MAP)
+
+
 def _clean_text(text: str) -> str:
     if not text:
         return ""
     text = _ZERO_WIDTH_RE.sub("", text)
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ")
+    text = _normalize_vertical_punctuation(text)
     # Keep normal text clean while trimming full-width/ASCII edge whitespace
     text = _MULTI_SPACE_RE.sub(" ", text)
     return text.strip(" \t\u3000")
@@ -106,7 +170,83 @@ def _is_noise_line(line: str) -> bool:
         return True
     if _DECORATIVE_LINE_RE.match(line):
         return True
+    if _FAN_RIP_RE.match(line):
+        return True
+    if len(line) <= 60 and "以下作品由" in line and "制作" in line:
+        return True
     return False
+
+
+def _maybe_resplit_kanji_chapters(chapters: List[ExtractedChapter]) -> List[ExtractedChapter]:
+    """Re-split generic 'Chương N' chapters if text contains a sequential Kanji-numeral series (一, 二, 三...)."""
+    if not chapters or not all(_GENERIC_CHAPTER_TITLE_RE.match(ch.title) for ch in chapters):
+        return chapters
+
+    merged: List[str] = [p for ch in chapters for p in ch.paragraphs]
+    if not merged:
+        return chapters
+
+    # Collect strictly ascending sequential Kanji numerals starting from 1 (一)
+    expected = 1
+    marker_indices: List[Tuple[int, str]] = []
+    for idx, para in enumerate(merged):
+        cleaned = para.strip()
+        if cleaned in _KANJI_CHAPTER_MAP and _KANJI_CHAPTER_MAP[cleaned] == expected:
+            marker_indices.append((idx, f"第{expected}章（{cleaned}）"))
+            expected += 1
+        elif _STANDALONE_SPECIAL_TITLE_RE.match(cleaned) and (expected > 1 or idx <= 5):
+            marker_indices.append((idx, cleaned))
+
+    num_kanji_chapters = expected - 1
+    if num_kanji_chapters < 3 or not marker_indices:
+        return chapters
+
+    new_chapters: List[ExtractedChapter] = []
+    first_idx = marker_indices[0][0]
+    if first_idx > 0:
+        preamble = merged[:first_idx]
+        if _count_cjk_kana("".join(preamble)) >= _MIN_CHAPTER_CJK_KANA:
+            new_chapters.append(ExtractedChapter(index=1, title="序", paragraphs=preamble))
+
+    for pos, (start_idx, title) in enumerate(marker_indices):
+        end_idx = marker_indices[pos + 1][0] if pos + 1 < len(marker_indices) else len(merged)
+        body = merged[start_idx + 1 : end_idx]
+        if not body:
+            continue
+        new_chapters.append(
+            ExtractedChapter(index=len(new_chapters) + 1, title=title, paragraphs=body)
+        )
+
+    return _filter_short_chapters(new_chapters) if new_chapters else chapters
+
+
+_TOC_CHAPTER_HEADERS = frozenset({
+    "table of contents",
+    "contents",
+    "目次",
+    "目录",
+    "目錄",
+})
+
+
+def _promote_short_opening_title(chapters: List[ExtractedChapter]) -> List[ExtractedChapter]:
+    """Promote known front/back-matter headings from paragraph 0 and drop embedded TOC pages."""
+    kept: List[ExtractedChapter] = []
+    for ch in chapters:
+        if _GENERIC_CHAPTER_TITLE_RE.match(ch.title) and ch.paragraphs:
+            first = ch.paragraphs[0].strip()
+            if first.lower() in _TOC_CHAPTER_HEADERS:
+                continue
+            if len(ch.paragraphs) >= 2 and (
+                first in _FRONT_BACK_TITLES
+                or (len(first) <= 24 and first.startswith(("关于《", "关於《", "關於《")))
+            ):
+                ch.title = first
+                ch.paragraphs = ch.paragraphs[1:]
+        kept.append(ch)
+    for i, ch in enumerate(kept, start=1):
+        ch.index = i
+    return kept
 
 
 def _is_boilerplate_paragraph(text: str) -> bool:
@@ -723,6 +863,10 @@ def extract_book(
 
     if not chapters:
         raise ValueError(f"Không trích xuất được nội dung chương nào từ '{path.name}'.")
+
+    # Polish chapter boundaries & generic titles for real MOBI/EPUB novels
+    chapters = _maybe_resplit_kanji_chapters(chapters)
+    chapters = _promote_short_opening_title(chapters)
 
     # Detect language and script from sample text across the first few chapters
     sample_parts: List[str] = []

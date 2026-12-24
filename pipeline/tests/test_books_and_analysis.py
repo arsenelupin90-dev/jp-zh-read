@@ -303,3 +303,60 @@ def test_pack_book_end_to_end_and_manifest(tmp_path: Path):
     manifest2 = json.loads(manifest_path.read_text(encoding="utf-8"))
     validate_books_manifest(manifest2)
     assert len(manifest2["books"]) == 2
+
+
+def test_vertical_punct_kanji_resplit_and_front_matter():
+    from pipeline.src.books.extractor import (
+        ExtractedChapter,
+        _clean_text,
+        _is_noise_line,
+        _maybe_resplit_kanji_chapters,
+        _promote_short_opening_title,
+    )
+
+    assert _clean_text("﹁ピ︱ス﹂と緑は言った。") == "「ピース」と緑は言った。"
+    assert _clean_text("バスケットボ︱ル") == "バスケットボール"
+    assert _clean_text("ニュ︱ス") == "ニュース"
+    assert _is_noise_line("【以下作品由东瀛志制作】")
+    assert _is_noise_line("以下作品由东瀛志制作")
+
+    generic = [
+        ExtractedChapter(
+            index=1,
+            title="Chương 1",
+            paragraphs=[
+                "一",
+                "静かな森の中で、僕は長い間昔の記憶を静かに思い返していた。とても不思議な朝だった。",
+                "二",
+                "高校を卒業するまでの十ヵ月間、僕はまわりの世界の中に自分の位置を探していた。",
+            ],
+        ),
+        ExtractedChapter(
+            index=2,
+            title="Chương 2",
+            paragraphs=[
+                "三",
+                "彼女は椅子に座ってサングラスの奥から僕をじっと眺め、ゆっくりと微笑みかけた。",
+                "あとがき",
+                "この小説は一九八七年に書き上げられたものです。最後まで読んでくれてありがとう。",
+            ],
+        ),
+    ]
+    resplit = _maybe_resplit_kanji_chapters(generic)
+    assert [c.title for c in resplit] == ["第1章（一）", "第2章（二）", "第3章（三）", "あとがき"]
+
+    front = [
+        ExtractedChapter(
+            index=1,
+            title="Chương 1",
+            paragraphs=["作者简介", "林语堂，福建龙溪人，1895年出生于福建一个基督教家庭。"],
+        ),
+        ExtractedChapter(
+            index=2,
+            title="Chương 2",
+            paragraphs=["作者序", "“小说”者，小故事也。无事可做时，不妨坐下听听。"],
+        ),
+    ]
+    promoted = _promote_short_opening_title(front)
+    assert [c.title for c in promoted] == ["作者简介", "作者序"]
+    assert promoted[0].paragraphs == ["林语堂，福建龙溪人，1895年出生于福建一个基督教家庭。"]

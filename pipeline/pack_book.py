@@ -71,9 +71,17 @@ def build_book_pack(
     analyze: bool = True,
     translate_clauses: bool = False,
     max_chapters: Optional[int] = None,
-    backfill_vocab_limit: int = 3000,
+    backfill_vocab_limit: int = 25000,
+    translate_mode: str = "all",
 ) -> Dict[str, Any]:
-    """Convert an ExtractedBook into a validated BookPack dict."""
+    """Convert an ExtractedBook into a validated BookPack dict.
+
+    Order of operations:
+      1. Tokenize & collect full book vocabulary across all chapters (no translation yet).
+      2. Backfill 100% of unique vocab entries with Vietnamese meanings first (batched + cached).
+      3. If translate_mode == 'all', translate chapter titles & sentences (skipping paragraphs).
+      4. Build offline sentence analysis using the translated sentences.
+    """
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     book_id = make_book_id(extracted.title, extracted.author, extracted.language)
 
@@ -84,6 +92,7 @@ def build_book_pack(
     vocab: Dict[str, Dict[str, Any]] = {}
     chapters_out: List[Dict[str, Any]] = []
 
+    # Pass 1: NLP tokenization & full vocab collection (no HTTP calls yet)
     for idx, ch in enumerate(chapters_in, start=1):
         ch_url = f"book://{book_id}/chapter/{idx}"
         raw = RawArticle(
@@ -96,12 +105,64 @@ def build_book_pack(
             title=ch.title,
             paragraphs=ch.paragraphs,
         )
-        art = packager.process_article(raw, vocab)
+        art = packager.process_article(
+            raw,
+            vocab,
+            translate_paragraphs=False,
+            translate_sentences=False,
+        )
         art["id"] = f"{book_id}_ch_{idx:03d}"
         art["book_id"] = book_id
         art["chapter_index"] = idx
+        chapters_out.append(art)
 
-        if analyze:
+    # Pass 2: Prioritize translating ALL unique vocab meanings BEFORE sentences
+    if (
+        translator is not None
+        and translator.enabled
+        and translate_mode in ("all", "vocab-only")
+        and backfill_vocab_limit > 0
+    ):
+        logger.info("Backfilling Vietnamese meanings for %d vocab entries (%s)...", len(vocab), extracted.title)
+        filled = translator.backfill_vocab_vi(vocab, max_new_lookups=backfill_vocab_limit)
+        logger.info("Backfilled Vietnamese meanings for %d/%d vocab entries (%s)", filled, len(vocab), extracted.title)
+
+    # Pass 3: Translate chapter titles & sentences chapter-by-chapter (no paragraph translations)
+    if translator is not None and translator.enabled and translate_mode == "all":
+        total_sents = 0
+        translated_sents = 0
+        for art in chapters_out:
+            texts: List[str] = [art["title"]]
+            for para in art["paragraphs"]:
+                for sent in para["sentences"]:
+                    texts.append(sent["text"])
+            tr_map = translator.translate_batch(texts, src_lang=extracted.script)
+            art["title_vi"] = tr_map.get(art["title"].strip(), "")
+            for para in art["paragraphs"]:
+                for sent in para["sentences"]:
+                    total_sents += 1
+                    vi = tr_map.get(sent["text"].strip(), "")
+                    if vi:
+                        sent["translation_vi"] = vi
+                        translated_sents += 1
+            if translator._all_backends_limited:
+                logger.warning(
+                    "Translation backends rate-limited during '%s' (chapter %d/%d). "
+                    "Vocab backfill is preserved; continuing gracefully.",
+                    extracted.title,
+                    art["chapter_index"],
+                    len(chapters_out),
+                )
+        logger.info(
+            "Sentence translation summary for '%s': %d/%d sentences translated.",
+            extracted.title,
+            translated_sents,
+            total_sents,
+        )
+
+    # Pass 4: Offline sentence analysis (uses final translation_vi if available)
+    if analyze:
+        for art in chapters_out:
             for para in art["paragraphs"]:
                 for sent in para["sentences"]:
                     sent["analysis"] = analyze_sentence_offline(
@@ -109,15 +170,10 @@ def build_book_pack(
                         tokens=sent["tokens"],
                         language=extracted.language,
                         translation_vi=sent.get("translation_vi", ""),
-                        translator=translator if (translate_clauses and translator is not None) else None,
-                        translate_clauses=bool(translate_clauses and translator is not None),
+                        translator=translator if (translate_clauses and translator is not None and translate_mode == "all") else None,
+                        translate_clauses=bool(translate_clauses and translator is not None and translate_mode == "all"),
                         script=extracted.script,
                     )
-        chapters_out.append(art)
-
-    if translator is not None and translator.enabled and backfill_vocab_limit > 0:
-        filled = translator.backfill_vocab_vi(vocab, max_new_lookups=backfill_vocab_limit)
-        logger.info("Backfilled Vietnamese meanings for %d vocab entries (%s)", filled, extracted.title)
 
     book_meta = {
         "id": book_id,
@@ -217,7 +273,13 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument("--title", type=str, default=None, help="Override book title (single file mode).")
     parser.add_argument("--author", type=str, default=None, help="Override book author (single file mode).")
-    parser.add_argument("--no-translate", action="store_true", help="Disable online translation (use cache only).")
+    parser.add_argument(
+        "--translate-mode",
+        choices=("all", "vocab-only", "none"),
+        default="all",
+        help="Translation scope: 'all' (vocab + titles + sentences), 'vocab-only', or 'none' (default: all).",
+    )
+    parser.add_argument("--no-translate", action="store_true", help="Alias for --translate-mode none.")
     parser.add_argument(
         "--translate-clauses",
         action="store_true",
@@ -244,8 +306,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     ensure_dictionaries()
 
+    translate_mode = "none" if args.no_translate else args.translate_mode
     out_dir = Path(args.out)
-    translator = TranslatorService(enabled=not args.no_translate)
+    translator = TranslatorService(enabled=translate_mode != "none")
     try:
         dict_lookup = DictionaryLookup()
         ja_analyzer = JapaneseAnalyzer()
@@ -276,7 +339,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 analyze=not args.no_analyze,
                 translate_clauses=bool(args.translate_clauses),
                 max_chapters=args.max_chapters,
-                backfill_vocab_limit=3000 if not args.no_translate else 0,
+                backfill_vocab_limit=25000 if translate_mode != "none" else 0,
+                translate_mode=translate_mode,
             )
             pack_path, manifest_path = write_book_pack_and_manifest(pack, out_dir=out_dir)
             print(

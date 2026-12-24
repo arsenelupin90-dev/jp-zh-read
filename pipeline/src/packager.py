@@ -165,7 +165,13 @@ class Packager:
         self.ja_analyzer = ja_analyzer or JapaneseAnalyzer()
         self.zh_analyzer = zh_analyzer or ChineseAnalyzer()
 
-    def process_article(self, raw: RawArticle, vocab: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    def process_article(
+        self,
+        raw: RawArticle,
+        vocab: Dict[str, Dict[str, Any]],
+        translate_paragraphs: bool = True,
+        translate_sentences: bool = True,
+    ) -> Dict[str, Any]:
         """Run NLP, dictionary lookup, Hán-Việt, and Vietnamese translation on one article."""
         seen_vocab_levels: Dict[str, str] = {}
         lang_src = raw.script  # "ja" | "zh-Hans" | "zh-Hant"
@@ -179,14 +185,16 @@ class Packager:
             else:
                 sents = self.zh_analyzer.split_sentences(ptext)
             para_sentences.append(sents)
-            all_texts_to_translate.append(ptext)
-            all_texts_to_translate.extend(sents)
+            if translate_paragraphs:
+                all_texts_to_translate.append(ptext)
+            if translate_sentences:
+                all_texts_to_translate.extend(sents)
 
         tr_map: Dict[str, str] = {}
-        if self.translator is not None:
+        if self.translator is not None and (translate_paragraphs or translate_sentences):
             tr_map = self.translator.translate_batch(all_texts_to_translate, src_lang=lang_src)
 
-        title_vi = tr_map.get(raw.title.strip(), "")
+        title_vi = tr_map.get(raw.title.strip(), "") if (self.translator is not None and (translate_paragraphs or translate_sentences)) else ""
         paragraphs_out: List[Dict[str, Any]] = []
 
         for p_idx, (ptext, sents) in enumerate(zip(raw.paragraphs, para_sentences)):
