@@ -422,4 +422,73 @@ describe('Pack Ingestion, Word Status & Sync Service', () => {
     expect(date24Unread.map((a) => a.id)).toEqual(['art_24_b']);
     db.close();
   });
+
+  test('persists readerFontSize, language default decks, studySwipeConfig, deck auto-TTS, and card content edits', async () => {
+    const db = await InMemoryDatabaseAdapter.create();
+    const repo = new AppRepository(db);
+    await repo.initialize();
+
+    const updatedSettings = await repo.updateSettings({
+      readerFontSize: 24,
+      defaultDeckIdJa: 'deck_ja_default',
+      defaultDeckIdZh: 'deck_zh_default',
+      studySwipeConfig: {
+        enabled: true,
+        frontLeft: 'speak',
+        frontRight: 'reveal',
+        frontUp: 'reveal',
+        frontDown: 'none',
+        backLeft: 'hard',
+        backRight: 'easy',
+        backUp: 'good',
+        backDown: 'again',
+      },
+    });
+    expect(updatedSettings.readerFontSize).toBe(24);
+    expect(updatedSettings.defaultDeckIdJa).toBe('deck_ja_default');
+    expect(updatedSettings.defaultDeckIdZh).toBe('deck_zh_default');
+    expect(updatedSettings.studySwipeConfig.frontLeft).toBe('speak');
+    expect(updatedSettings.studySwipeConfig.backLeft).toBe('hard');
+    expect(updatedSettings.studySwipeConfig.backRight).toBe('easy');
+
+    const reloadedSettings = await repo.getSettings();
+    expect(reloadedSettings.readerFontSize).toBe(24);
+    expect(reloadedSettings.studySwipeConfig.backDown).toBe('again');
+
+    const deck = await repo.updateDeck('deck_ja_default', {
+      config: {
+        autoPlayFrontAudio: true,
+        autoPlayBackAudio: true,
+      },
+    });
+    expect(deck?.config.autoPlayFrontAudio).toBe(true);
+    expect(deck?.config.autoPlayBackAudio).toBe(true);
+
+    const card = await repo.createCard({
+      deckId: 'deck_ja_default',
+      language: 'ja',
+      script: 'ja',
+      frontWord: '森',
+      reading: 'もり',
+      meaningsVi: ['rừng'],
+    });
+    const reviewed = await repo.submitReview(card.id, 3);
+    const edited = await repo.updateCardContent(card.id, {
+      frontWord: '森林',
+      reading: 'しんりん',
+      meaningsVi: ['rừng rậm', 'rừng cây'],
+      suspended: true,
+    });
+    expect(edited?.frontWord).toBe('森林');
+    expect(edited?.reading).toBe('しんりん');
+    expect(edited?.meaningsVi).toEqual(['rừng rậm', 'rừng cây']);
+    expect(edited?.suspended).toBe(true);
+    // SRS scheduling state must be preserved on content edit
+    expect(edited?.reps).toBe(reviewed.card.reps);
+    expect(edited?.dueAt).toBe(reviewed.card.dueAt);
+
+    await repo.deleteCard(card.id);
+    expect(await repo.getCardById(card.id)).toBeNull();
+    db.close();
+  });
 });

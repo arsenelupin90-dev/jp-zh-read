@@ -340,6 +340,10 @@ export interface DeckConfig {
   desiredRetention: number;
   /** Optional custom FSRS weights (17 for FSRS-4.5, 19 for FSRS-5) */
   fsrsWeights?: number[];
+  /** Auto-play word audio when card front appears */
+  autoPlayFrontAudio?: boolean;
+  /** Auto-play example/word audio when flipping to back answer */
+  autoPlayBackAudio?: boolean;
 }
 
 export interface Deck {
@@ -429,6 +433,44 @@ export interface CreateCardInput {
   sourceArticleTitle?: string;
 }
 
+export interface UpdateCardContentInput {
+  frontWord?: string;
+  reading?: string;
+  hanViet?: string;
+  simplified?: string | null;
+  traditional?: string | null;
+  level?: VocabLevel | string | null;
+  pos?: string;
+  meaningsVi?: string[];
+  meaningsEn?: string[];
+  exampleSentence?: string;
+  exampleTranslationVi?: string;
+  suspended?: boolean;
+}
+
+export type StudySwipeAction =
+  | 'none'
+  | 'reveal'
+  | 'again'
+  | 'hard'
+  | 'good'
+  | 'easy'
+  | 'speak';
+
+export type StudySwipeDirection = 'left' | 'right' | 'up' | 'down';
+
+export interface StudySwipeConfig {
+  enabled: boolean;
+  frontLeft: StudySwipeAction;
+  frontRight: StudySwipeAction;
+  frontUp: StudySwipeAction;
+  frontDown: StudySwipeAction;
+  backLeft: StudySwipeAction;
+  backRight: StudySwipeAction;
+  backUp: StudySwipeAction;
+  backDown: StudySwipeAction;
+}
+
 export interface ReviewLog {
   id: string;
   cardId: string;
@@ -501,6 +543,10 @@ export interface AppSettings {
   geminiApiKey: string;
   geminiModel: string;
   bookServerUrl: string;
+  readerFontSize: number;
+  defaultDeckIdJa: string;
+  defaultDeckIdZh: string;
+  studySwipeConfig: StudySwipeConfig;
 }
 
 export interface SyncedPackRecord {

@@ -14,6 +14,7 @@ import {
   Deck,
   previewIntervals,
   ReviewRating,
+  stopSpeech,
   StudyQueueStats,
 } from '../../src/core';
 import { useApp } from '../../src/ui/context/AppContext';
@@ -70,6 +71,12 @@ export default function StudyScreen() {
   useEffect(() => {
     void loadQueue();
   }, [loadQueue]);
+
+  useEffect(() => {
+    return () => {
+      void stopSpeech();
+    };
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -217,6 +224,9 @@ export default function StudyScreen() {
           revealed={revealed}
           showHintDefault={false}
           ttsRate={settings.defaultTtsRate}
+          autoPlayFrontAudio={Boolean(deck.config.autoPlayFrontAudio)}
+          autoPlayBackAudio={Boolean(deck.config.autoPlayBackAudio)}
+          swipeConfig={settings.studySwipeConfig}
           theme={theme}
           onReveal={() => setRevealed(true)}
           onRate={(r) => void handleRate(r)}

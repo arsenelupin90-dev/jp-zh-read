@@ -1,8 +1,19 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { HighlightMode, TTSPlayerState } from '../../core';
-import { radius, spacing, ThemeColors, TTS_SPEEDS } from '../theme';
+import { radius, spacing, ThemeColors } from '../theme';
+
+const PICKER_TTS_SPEEDS = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5] as const;
+const PICKER_FONT_SIZES = [15, 16, 18, 20, 22, 24, 26, 28] as const;
 
 interface ReaderControlsBarProps {
   theme: ThemeColors;
@@ -168,151 +179,358 @@ export function ReaderControlsBar({
 interface TTSPlayerBarProps {
   theme: ThemeColors;
   playerState: TTSPlayerState;
+  fontSize?: number;
   onPlayPause: () => void;
   onPrev: () => void;
   onNext: () => void;
   onStop: () => void;
   onSelectRate: (rate: number) => void;
+  onSelectFontSize?: (size: number) => void;
 }
 
 export function TTSPlayerBar({
   theme,
   playerState,
+  fontSize = 20,
   onPlayPause,
   onPrev,
   onNext,
   onStop,
   onSelectRate,
+  onSelectFontSize,
 }: TTSPlayerBarProps) {
   const { isPlaying, currentIndex, totalSentences, rate } = playerState;
   const hasSentences = totalSentences > 0;
+  const [pickerTab, setPickerTab] = useState<'speed' | 'font' | null>(null);
+
+  const formattedRate = Number.isInteger(rate) ? `${rate}x` : `${Number(rate.toFixed(2))}x`;
 
   return (
-    <View
-      style={[
-        styles.playerWrap,
-        {
-          backgroundColor: theme.surfaceElevated,
-          borderTopColor: theme.border,
-        },
-      ]}
-    >
-      <View style={styles.playerMainRow}>
-        <View style={styles.playerLeft}>
-          <Ionicons name="headset-outline" size={16} color={theme.primary} />
-          <Text style={[styles.sentenceCount, { color: theme.textSecondary }]}>
-            {hasSentences ? `Câu ${currentIndex + 1}/${totalSentences}` : '—'}
-          </Text>
-        </View>
+    <>
+      <View
+        style={[
+          styles.playerWrap,
+          {
+            backgroundColor: theme.surfaceElevated,
+            borderTopColor: theme.border,
+          },
+        ]}
+      >
+        <View style={styles.playerMainRow}>
+          {/* Left: Sentence counter */}
+          <View style={styles.playerLeft}>
+            <Ionicons name="headset-outline" size={14} color={theme.primary} />
+            <Text
+              numberOfLines={1}
+              style={[styles.sentenceCount, { color: theme.textSecondary }]}
+            >
+              {hasSentences ? `${currentIndex + 1}/${totalSentences}` : '—'}
+            </Text>
+          </View>
 
-        <View style={styles.transportRow}>
-          <TouchableOpacity
-            activeOpacity={0.7}
-            disabled={!hasSentences || currentIndex <= 0}
-            onPress={onPrev}
-            style={[
-              styles.smallControl,
-              {
-                backgroundColor: theme.surfaceAlt,
-                opacity: !hasSentences || currentIndex <= 0 ? 0.4 : 1,
-              },
-            ]}
-            accessibilityLabel="Câu trước"
-          >
-            <Ionicons name="play-skip-back" size={18} color={theme.text} />
-          </TouchableOpacity>
+          {/* Middle: Speed + Font Size scroll-up triggers */}
+          <View style={styles.midPills}>
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setPickerTab('speed')}
+              style={[
+                styles.compactPill,
+                {
+                  backgroundColor: theme.surfaceAlt,
+                  borderColor: theme.borderSubtle,
+                },
+              ]}
+              accessibilityLabel="Chọn tốc độ đọc"
+            >
+              <Text style={[styles.compactPillText, { color: theme.primary }]}>
+                {formattedRate}
+              </Text>
+              <Ionicons name="chevron-up" size={12} color={theme.textMuted} />
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            activeOpacity={0.8}
-            disabled={!hasSentences}
-            onPress={onPlayPause}
-            style={[
-              styles.playControl,
-              {
-                backgroundColor: theme.primary,
-                opacity: hasSentences ? 1 : 0.4,
-              },
-            ]}
-            accessibilityLabel={isPlaying ? 'Tạm dừng' : 'Phát'}
-          >
-            <Ionicons
-              name={isPlaying ? 'pause' : 'play'}
-              size={22}
-              color={theme.primaryText}
-              style={!isPlaying ? { marginLeft: 2 } : undefined}
-            />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.7}
-            disabled={!hasSentences || currentIndex >= totalSentences - 1}
-            onPress={onNext}
-            style={[
-              styles.smallControl,
-              {
-                backgroundColor: theme.surfaceAlt,
-                opacity:
-                  !hasSentences || currentIndex >= totalSentences - 1 ? 0.4 : 1,
-              },
-            ]}
-            accessibilityLabel="Câu tiếp"
-          >
-            <Ionicons name="play-skip-forward" size={18} color={theme.text} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.7}
-            disabled={!isPlaying && currentIndex === 0}
-            onPress={onStop}
-            style={[
-              styles.smallControl,
-              {
-                backgroundColor: theme.surfaceAlt,
-                opacity: !isPlaying && currentIndex === 0 ? 0.4 : 1,
-              },
-            ]}
-            accessibilityLabel="Dừng"
-          >
-            <Ionicons name="stop" size={16} color={theme.textSecondary} />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Speed selector row */}
-      <View style={styles.speedRow}>
-        <Text style={[styles.speedLabel, { color: theme.textMuted }]}>
-          Tốc độ:
-        </Text>
-        <View style={styles.speedButtons}>
-          {TTS_SPEEDS.map((spd) => {
-            const active = Math.abs(rate - spd) < 0.03;
-            return (
+            {onSelectFontSize ? (
               <TouchableOpacity
-                key={spd}
                 activeOpacity={0.75}
-                onPress={() => onSelectRate(spd)}
+                onPress={() => setPickerTab('font')}
                 style={[
-                  styles.speedPill,
+                  styles.compactPill,
                   {
-                    backgroundColor: active ? theme.primaryMuted : 'transparent',
-                    borderColor: active ? theme.primary : theme.borderSubtle,
+                    backgroundColor: theme.surfaceAlt,
+                    borderColor: theme.borderSubtle,
                   },
                 ]}
+                accessibilityLabel="Chỉnh cỡ chữ"
               >
-                <Text
-                  style={[
-                    styles.speedPillText,
-                    { color: active ? theme.primary : theme.textSecondary },
-                  ]}
-                >
-                  {spd}x
+                <Text style={[styles.compactPillText, { color: theme.text }]}>
+                  Aa
                 </Text>
+                <Ionicons name="chevron-up" size={12} color={theme.textMuted} />
               </TouchableOpacity>
-            );
-          })}
+            ) : null}
+          </View>
+
+          {/* Right: Transport controls */}
+          <View style={styles.transportRow}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              disabled={!hasSentences || currentIndex <= 0}
+              onPress={onPrev}
+              style={[
+                styles.smallControl,
+                {
+                  backgroundColor: theme.surfaceAlt,
+                  opacity: !hasSentences || currentIndex <= 0 ? 0.4 : 1,
+                },
+              ]}
+              accessibilityLabel="Câu trước"
+            >
+              <Ionicons name="play-skip-back" size={16} color={theme.text} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              disabled={!hasSentences}
+              onPress={onPlayPause}
+              style={[
+                styles.playControl,
+                {
+                  backgroundColor: theme.primary,
+                  opacity: hasSentences ? 1 : 0.4,
+                },
+              ]}
+              accessibilityLabel={isPlaying ? 'Tạm dừng' : 'Phát'}
+            >
+              <Ionicons
+                name={isPlaying ? 'pause' : 'play'}
+                size={20}
+                color={theme.primaryText}
+                style={!isPlaying ? { marginLeft: 2 } : undefined}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.7}
+              disabled={!hasSentences || currentIndex >= totalSentences - 1}
+              onPress={onNext}
+              style={[
+                styles.smallControl,
+                {
+                  backgroundColor: theme.surfaceAlt,
+                  opacity:
+                    !hasSentences || currentIndex >= totalSentences - 1 ? 0.4 : 1,
+                },
+              ]}
+              accessibilityLabel="Câu tiếp"
+            >
+              <Ionicons name="play-skip-forward" size={16} color={theme.text} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.7}
+              disabled={!isPlaying && currentIndex === 0}
+              onPress={onStop}
+              style={[
+                styles.smallControl,
+                {
+                  backgroundColor: theme.surfaceAlt,
+                  opacity: !isPlaying && currentIndex === 0 ? 0.4 : 1,
+                },
+              ]}
+              accessibilityLabel="Dừng"
+            >
+              <Ionicons name="stop" size={14} color={theme.textSecondary} />
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
-    </View>
+
+      {/* Scroll-up picker modal for Speed & Font Size */}
+      <Modal
+        visible={pickerTab !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickerTab(null)}
+      >
+        <View style={[styles.pickerBackdrop, { backgroundColor: theme.backdrop }]}>
+          <Pressable
+            style={styles.pickerDismiss}
+            onPress={() => setPickerTab(null)}
+          />
+          <View
+            style={[
+              styles.pickerSheet,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <View style={[styles.pickerHandle, { backgroundColor: theme.border }]} />
+            <View style={styles.pickerHeaderRow}>
+              <View style={styles.pickerTabs}>
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() => setPickerTab('speed')}
+                  style={[
+                    styles.pickerTabBtn,
+                    {
+                      backgroundColor:
+                        pickerTab === 'speed' ? theme.primaryMuted : theme.surfaceAlt,
+                      borderColor:
+                        pickerTab === 'speed' ? theme.primary : theme.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="speedometer-outline"
+                    size={15}
+                    color={pickerTab === 'speed' ? theme.primary : theme.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.pickerTabText,
+                      {
+                        color: pickerTab === 'speed' ? theme.primary : theme.textSecondary,
+                      },
+                    ]}
+                  >
+                    Tốc độ ({formattedRate})
+                  </Text>
+                </TouchableOpacity>
+
+                {onSelectFontSize ? (
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => setPickerTab('font')}
+                    style={[
+                      styles.pickerTabBtn,
+                      {
+                        backgroundColor:
+                          pickerTab === 'font' ? theme.primaryMuted : theme.surfaceAlt,
+                        borderColor:
+                          pickerTab === 'font' ? theme.primary : theme.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.pickerTabText,
+                        {
+                          color:
+                            pickerTab === 'font' ? theme.primary : theme.textSecondary,
+                        },
+                      ]}
+                    >
+                      Aa Cỡ chữ ({fontSize}px)
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+
+              <TouchableOpacity
+                onPress={() => setPickerTab(null)}
+                hitSlop={8}
+                accessibilityLabel="Đóng"
+              >
+                <Ionicons name="close" size={22} color={theme.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.pickerList}
+            >
+              {pickerTab === 'speed'
+                ? PICKER_TTS_SPEEDS.map((spd) => {
+                    const active = Math.abs(rate - spd) < 0.03;
+                    const label = Number.isInteger(spd) ? `${spd}.0x` : `${spd}x`;
+                    return (
+                      <TouchableOpacity
+                        key={`spd-${spd}`}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          onSelectRate(spd);
+                          setPickerTab(null);
+                        }}
+                        style={[
+                          styles.pickerOption,
+                          {
+                            backgroundColor: active
+                              ? theme.primaryMuted
+                              : 'transparent',
+                            borderColor: active
+                              ? theme.primary + '55'
+                              : theme.divider,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.pickerOptionText,
+                            {
+                              color: active ? theme.primary : theme.text,
+                              fontWeight: active ? '700' : '500',
+                            },
+                          ]}
+                        >
+                          {label}
+                          {spd === 1.0 ? ' (Mặc định)' : ''}
+                        </Text>
+                        {active ? (
+                          <Ionicons name="checkmark" size={18} color={theme.primary} />
+                        ) : null}
+                      </TouchableOpacity>
+                    );
+                  })
+                : PICKER_FONT_SIZES.map((sz) => {
+                    const active = Math.round(fontSize) === sz;
+                    return (
+                      <TouchableOpacity
+                        key={`sz-${sz}`}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          onSelectFontSize?.(sz);
+                          setPickerTab(null);
+                        }}
+                        style={[
+                          styles.pickerOption,
+                          {
+                            backgroundColor: active
+                              ? theme.primaryMuted
+                              : 'transparent',
+                            borderColor: active
+                              ? theme.primary + '55'
+                              : theme.divider,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.pickerOptionText,
+                            {
+                              color: active ? theme.primary : theme.text,
+                              fontWeight: active ? '700' : '500',
+                            },
+                          ]}
+                        >
+                          {sz}px{sz === 20 ? ' (Mặc định)' : ''}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: Math.min(sz, 24),
+                            color: active ? theme.primary : theme.textSecondary,
+                          }}
+                        >
+                          あ漢
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -342,66 +560,124 @@ const styles = StyleSheet.create({
   },
   playerWrap: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm + 2,
-    paddingBottom: spacing.md,
-    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
   playerMainRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
   },
   playerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minWidth: 88,
+    gap: 4,
+    minWidth: 58,
   },
   sentenceCount: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  midPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  compactPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  compactPillText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   transportRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 5,
   },
   smallControl: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playControl: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  speedRow: {
+  pickerBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  pickerDismiss: {
+    flex: 1,
+  },
+  pickerSheet: {
+    maxHeight: '55%',
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xxl,
+  },
+  pickerHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: spacing.sm,
+  },
+  pickerHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
+    gap: spacing.sm,
   },
-  speedLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  speedButtons: {
+  pickerTabs: {
     flexDirection: 'row',
-    gap: 6,
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+    flex: 1,
   },
-  speedPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  pickerTabBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
     borderRadius: radius.pill,
     borderWidth: 1,
   },
-  speedPillText: {
-    fontSize: 11.5,
-    fontWeight: '600',
+  pickerTabText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  pickerList: {
+    paddingHorizontal: spacing.lg,
+  },
+  pickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.sm,
+  },
+  pickerOptionText: {
+    fontSize: 15,
   },
 });

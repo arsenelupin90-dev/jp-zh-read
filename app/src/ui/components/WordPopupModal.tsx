@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  GestureResponderEvent,
   LayoutChangeEvent,
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -52,6 +52,7 @@ interface WordPopupModalProps {
   showHanViet: boolean;
   wordStatus?: WordStatus;
   decks: Deck[];
+  defaultDeckId?: string;
   onClose: () => void;
   onChangeStatus?: (vocabId: string, status: WordStatus) => Promise<void> | void;
   onAddToDeck: (deckId: string, ctx: WordPopupContext) => Promise<boolean>;
@@ -69,6 +70,7 @@ export const WordPopupModal = React.memo(function WordPopupModal({
   ttsRate,
   showHanViet,
   decks,
+  defaultDeckId,
   onClose,
   onAddToDeck,
   hasCardInDeck,
@@ -83,18 +85,11 @@ export const WordPopupModal = React.memo(function WordPopupModal({
   const [existingDeckIds, setExistingDeckIds] = useState<Record<string, boolean>>({});
   const [speaking, setSpeaking] = useState(false);
 
-  // Raw touch tracker avoids Android ScrollView stealing PanResponder gestures inside <Modal>
+  // Full-screen PanResponder captures swipes anywhere BEFORE ScrollView/TouchableOpacity can steal them
   const scrollOffsetRef = useRef(0);
-  const viewportHeightRef = useRef(0);
-  const contentHeightRef = useRef(0);
   const chromeTouchRef = useRef(false);
-  const touchStartRef = useRef<{
-    x: number;
-    y: number;
-    scrollY: number;
-    canScrollDown: boolean;
-    onChrome: boolean;
-  } | null>(null);
+  const backdropTouchRef = useRef(false);
+  const gestureHandledRef = useRef(false);
 
   const effectiveVocabId =
     context?.vocabId ??
@@ -109,57 +104,17 @@ export const WordPopupModal = React.memo(function WordPopupModal({
     setAddedFeedback(null);
     setExistingDeckIds({});
     scrollOffsetRef.current = 0;
-    touchStartRef.current = null;
     chromeTouchRef.current = false;
+    backdropTouchRef.current = false;
   }, [visible, effectiveVocabId]);
 
   const handleChromeTouchStart = () => {
     chromeTouchRef.current = true;
+    backdropTouchRef.current = false;
   };
 
-  const handleSheetTouchStart = (e: GestureResponderEvent) => {
-    const canScrollDown =
-      contentHeightRef.current > viewportHeightRef.current + 12 &&
-      scrollOffsetRef.current <
-        contentHeightRef.current - viewportHeightRef.current - 12;
-    touchStartRef.current = {
-      x: e.nativeEvent.pageX,
-      y: e.nativeEvent.pageY,
-      scrollY: scrollOffsetRef.current,
-      canScrollDown,
-      onChrome: chromeTouchRef.current,
-    };
-    chromeTouchRef.current = false;
-  };
-
-  const handleSheetTouchEnd = (e: GestureResponderEvent) => {
-    const start = touchStartRef.current;
-    touchStartRef.current = null;
-    if (!start) return;
-    const dx = e.nativeEvent.pageX - start.x;
-    const dy = e.nativeEvent.pageY - start.y;
-    const absDx = Math.abs(dx);
-    const absDy = Math.abs(dy);
-
-    if (absDx < 15 && absDy < 15) return;
-
-    if (dx <= -40 && absDx > absDy * 1.15) {
-      if (canPrevWord !== false) onPrevWord?.();
-    } else if (dx >= 40 && absDx > absDy * 1.15) {
-      if (canNextWord !== false) onNextWord?.();
-    } else if (dy <= -45 && absDy > absDx * 1.15) {
-      if (!showDeckPicker && (start.onChrome || !start.canScrollDown)) {
-        setShowDeckPicker(true);
-      }
-    } else if (dy >= 45 && absDy > absDx * 1.15) {
-      if (start.onChrome || start.scrollY <= 6) {
-        onClose();
-      }
-    }
-  };
-
-  const handleSheetTouchCancel = () => {
-    touchStartRef.current = null;
+  const handleBackdropTouchStart = () => {
+    backdropTouchRef.current = true;
     chromeTouchRef.current = false;
   };
 
@@ -167,13 +122,117 @@ export const WordPopupModal = React.memo(function WordPopupModal({
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
   };
 
-  const handleScrollLayout = (e: LayoutChangeEvent) => {
-    viewportHeightRef.current = e.nativeEvent.layout.height;
+  const handlePickDeck = async (deck: Deck) => {
+    if (!context) return;
+    setAddingDeckId(deck.id);
+    try {
+      const ok = await onAddToDeck(deck.id, context);
+      if (ok) {
+        setExistingDeckIds((prev) => ({ ...prev, [deck.id]: true }));
+        setAddedFeedback(`Đã thêm vào "${deck.name}"`);
+        setShowDeckPicker(false);
+      }
+    } finally {
+      setAddingDeckId(null);
+    }
   };
 
-  const handleContentSizeChange = (_w: number, h: number) => {
-    contentHeightRef.current = h;
+  const latestRef = useRef({
+    showDeckPicker,
+    canPrevWord,
+    canNextWord,
+    onPrevWord,
+    onNextWord,
+    onClose,
+    defaultDeckId,
+    decks,
+    context,
+    handlePickDeck,
+  });
+  latestRef.current = {
+    showDeckPicker,
+    canPrevWord,
+    canNextWord,
+    onPrevWord,
+    onNextWord,
+    onClose,
+    defaultDeckId,
+    decks,
+    context,
+    handlePickDeck,
   };
+
+  const finishGesture = useRef((dx: number, dy: number) => {
+    if (gestureHandledRef.current) return;
+    gestureHandledRef.current = true;
+
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+    const cur = latestRef.current;
+
+    if (dx <= -36 && absDx > absDy) {
+      if (cur.canPrevWord !== false) cur.onPrevWord?.();
+    } else if (dx >= 36 && absDx > absDy) {
+      if (cur.canNextWord !== false) cur.onNextWord?.();
+    } else if (dy <= -40 && absDy > absDx) {
+      if (!cur.showDeckPicker) {
+        const autoDeck =
+          cur.defaultDeckId && cur.defaultDeckId !== 'ask'
+            ? cur.decks.find((d) => d.id === cur.defaultDeckId) ?? null
+            : null;
+        if (autoDeck && cur.context) {
+          void cur.handlePickDeck(autoDeck);
+        } else {
+          setShowDeckPicker(true);
+        }
+      }
+    } else if (dy >= 40 && absDy > absDx) {
+      cur.onClose();
+    }
+  }).current;
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onStartShouldSetPanResponderCapture: () => false,
+      onMoveShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_, g) => {
+        const absDx = Math.abs(g.dx);
+        const absDy = Math.abs(g.dy);
+        const cur = latestRef.current;
+        if (!cur.showDeckPicker) {
+          // Zero restrictions: full screen, all 4 directions anywhere
+          return absDx > 12 || absDy > 12;
+        }
+        // When deck picker list is open, keep vertical scroll usable unless starting on backdrop/chrome/top
+        if (absDx > 14 && absDx > absDy * 1.15) return true;
+        if (
+          g.dy > 16 &&
+          absDy > absDx * 1.15 &&
+          (backdropTouchRef.current ||
+            chromeTouchRef.current ||
+            scrollOffsetRef.current <= 8)
+        ) {
+          return true;
+        }
+        return false;
+      },
+      onPanResponderGrant: () => {
+        gestureHandledRef.current = false;
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderRelease: (_, g) => {
+        chromeTouchRef.current = false;
+        backdropTouchRef.current = false;
+        finishGesture(g.dx, g.dy);
+      },
+      onPanResponderTerminate: (_, g) => {
+        chromeTouchRef.current = false;
+        backdropTouchRef.current = false;
+        finishGesture(g.dx, g.dy);
+      },
+    })
+  ).current;
 
   useEffect(() => {
     if (!visible || !showDeckPicker || !effectiveVocabId || !hasCardInDeck) return;
@@ -216,20 +275,6 @@ export const WordPopupModal = React.memo(function WordPopupModal({
     }
   };
 
-  const handlePickDeck = async (deck: Deck) => {
-    setAddingDeckId(deck.id);
-    try {
-      const ok = await onAddToDeck(deck.id, context);
-      if (ok) {
-        setExistingDeckIds((prev) => ({ ...prev, [deck.id]: true }));
-        setAddedFeedback(`Đã thêm vào "${deck.name}"`);
-        setShowDeckPicker(false);
-      }
-    } finally {
-      setAddingDeckId(null);
-    }
-  };
-
   const showFormsRow =
     context.language === 'zh' &&
     Boolean(simplified || traditional) &&
@@ -242,12 +287,16 @@ export const WordPopupModal = React.memo(function WordPopupModal({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <View style={[styles.backdrop, { backgroundColor: theme.backdrop }]}>
-        <Pressable style={styles.dismissArea} onPress={onClose} />
+      <View
+        {...panResponder.panHandlers}
+        style={[styles.backdrop, { backgroundColor: theme.backdrop }]}
+      >
+        <Pressable
+          style={styles.dismissArea}
+          onPressIn={handleBackdropTouchStart}
+          onPress={onClose}
+        />
         <View
-          onTouchStart={handleSheetTouchStart}
-          onTouchEnd={handleSheetTouchEnd}
-          onTouchCancel={handleSheetTouchCancel}
           style={[
             styles.sheet,
             {
@@ -317,12 +366,11 @@ export const WordPopupModal = React.memo(function WordPopupModal({
           </View>
 
           <ScrollView
+            scrollEnabled={showDeckPicker}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
             scrollEventThrottle={16}
             onScroll={handleScroll}
-            onLayout={handleScrollLayout}
-            onContentSizeChange={handleContentSizeChange}
           >
             {/* Header row: Word + Audio + Close */}
             <View style={styles.headerRow}>
@@ -544,20 +592,83 @@ export const WordPopupModal = React.memo(function WordPopupModal({
                   })
                 )}
               </View>
-            ) : (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => setShowDeckPicker(true)}
-                style={[styles.addFlashcardBtn, { backgroundColor: theme.primary }]}
-              >
-                <Ionicons name="add" size={20} color={theme.primaryText} />
-                <Text
-                  style={[styles.addFlashcardText, { color: theme.primaryText }]}
+            ) : (() => {
+              const autoDeck =
+                defaultDeckId && defaultDeckId !== 'ask'
+                  ? decks.find((d) => d.id === defaultDeckId) ?? null
+                  : null;
+              if (autoDeck) {
+                const isAddingAuto = addingDeckId === autoDeck.id;
+                return (
+                  <View style={styles.autoDeckActionRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      disabled={isAddingAuto}
+                      onPress={() => void handlePickDeck(autoDeck)}
+                      style={[
+                        styles.addFlashcardBtn,
+                        { backgroundColor: theme.primary, flex: 1 },
+                      ]}
+                    >
+                      {isAddingAuto ? (
+                        <ActivityIndicator size="small" color={theme.primaryText} />
+                      ) : (
+                        <Ionicons name="add" size={20} color={theme.primaryText} />
+                      )}
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.addFlashcardText,
+                          { color: theme.primaryText, flexShrink: 1 },
+                        ]}
+                      >
+                        Thêm vào "{autoDeck.name}"
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={() => setShowDeckPicker(true)}
+                      style={[
+                        styles.switchDeckBtn,
+                        {
+                          backgroundColor: theme.surfaceAlt,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="swap-horizontal-outline"
+                        size={17}
+                        color={theme.text}
+                      />
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '600',
+                          color: theme.text,
+                        }}
+                      >
+                        Đổi
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              }
+              return (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setShowDeckPicker(true)}
+                  style={[styles.addFlashcardBtn, { backgroundColor: theme.primary }]}
                 >
-                  Thêm vào Flashcard
-                </Text>
-              </TouchableOpacity>
-            )}
+                  <Ionicons name="add" size={20} color={theme.primaryText} />
+                  <Text
+                    style={[styles.addFlashcardText, { color: theme.primaryText }]}
+                  >
+                    Thêm vào Flashcard
+                  </Text>
+                </TouchableOpacity>
+              );
+            })()}
           </ScrollView>
         </View>
       </View>
@@ -587,6 +698,21 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     alignSelf: 'center',
     marginBottom: spacing.xs + 2,
+  },
+  autoDeckActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  switchDeckBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md + 1,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   navHintRow: {
     flexDirection: 'row',

@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  GestureResponderEvent,
   LayoutChangeEvent,
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -79,20 +79,15 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
   const chromeTouchRef = useRef(false);
-  const touchStartRef = useRef<{
-    x: number;
-    y: number;
-    scrollY: number;
-    canScrollDown: boolean;
-    onChrome: boolean;
-  } | null>(null);
+  const backdropTouchRef = useRef(false);
+  const gestureHandledRef = useRef(false);
 
   useEffect(() => {
     if (!visible) {
       setSpeaking(false);
       scrollOffsetRef.current = 0;
-      touchStartRef.current = null;
       chromeTouchRef.current = false;
+      backdropTouchRef.current = false;
     }
   }, [visible]);
 
@@ -107,21 +102,11 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
 
   const handleChromeTouchStart = () => {
     chromeTouchRef.current = true;
+    backdropTouchRef.current = false;
   };
 
-  const handleSheetTouchStart = (e: GestureResponderEvent) => {
-    const { pageX, pageY } = e.nativeEvent;
-    const canScrollDown =
-      contentHeightRef.current > viewportHeightRef.current + 12 &&
-      scrollOffsetRef.current <
-        contentHeightRef.current - viewportHeightRef.current - 12;
-    touchStartRef.current = {
-      x: pageX,
-      y: pageY,
-      scrollY: scrollOffsetRef.current,
-      canScrollDown,
-      onChrome: chromeTouchRef.current,
-    };
+  const handleBackdropTouchStart = () => {
+    backdropTouchRef.current = true;
     chromeTouchRef.current = false;
   };
 
@@ -159,55 +144,119 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
     onRunAiAnalysis();
   };
 
-  const handleSheetTouchEnd = (e: GestureResponderEvent) => {
-    const start = touchStartRef.current;
-    touchStartRef.current = null;
-    if (!start) return;
-    const dx = e.nativeEvent.pageX - start.x;
-    const dy = e.nativeEvent.pageY - start.y;
+  const isAi = analysis?.source === 'ai';
+
+  const latestRef = useRef({
+    isAi,
+    aiLoading,
+    canPrevSentence,
+    canNextSentence,
+    onPrevSentence,
+    onNextSentence,
+    onClose,
+    handlePressAi,
+  });
+  latestRef.current = {
+    isAi,
+    aiLoading,
+    canPrevSentence,
+    canNextSentence,
+    onPrevSentence,
+    onNextSentence,
+    onClose,
+    handlePressAi,
+  };
+
+  const finishGesture = useRef((dx: number, dy: number) => {
+    if (gestureHandledRef.current) return;
+    gestureHandledRef.current = true;
+
     const absDx = Math.abs(dx);
     const absDy = Math.abs(dy);
-
-    // Ignore short taps
-    if (absDx < 15 && absDy < 15) return;
+    const cur = latestRef.current;
 
     // Swipe RIGHT -> previous sentence
-    if (dx >= 40 && absDx > absDy * 1.15) {
-      if (canPrevSentence !== false) {
-        onPrevSentence?.();
-      }
+    if (dx >= 36 && absDx > absDy) {
+      if (cur.canPrevSentence !== false) cur.onPrevSentence?.();
       return;
     }
     // Swipe LEFT -> next sentence
-    if (dx <= -40 && absDx > absDy * 1.15) {
-      if (canNextSentence !== false) {
-        onNextSentence?.();
-      }
+    if (dx <= -36 && absDx > absDy) {
+      if (cur.canNextSentence !== false) cur.onNextSentence?.();
       return;
     }
-    // Swipe UP -> trigger deep AI analysis
-    if (dy <= -45 && absDy > absDx * 1.15) {
-      if (!aiLoading && (start.onChrome || !start.canScrollDown)) {
-        handlePressAi();
-      }
+    // Swipe UP -> deep AI analysis
+    if (dy <= -40 && absDy > absDx) {
+      if (!cur.aiLoading) cur.handlePressAi();
       return;
     }
     // Swipe DOWN -> close modal
-    if (dy >= 50 && absDy > absDx * 1.15) {
-      if (start.onChrome || start.scrollY <= 6) {
-        onClose();
-      }
+    if (dy >= 40 && absDy > absDx) {
+      cur.onClose();
     }
-  };
+  }).current;
 
-  const handleSheetTouchCancel = () => {
-    touchStartRef.current = null;
-    chromeTouchRef.current = false;
-  };
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onStartShouldSetPanResponderCapture: () => false,
+      onMoveShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_, g) => {
+        const absDx = Math.abs(g.dx);
+        const absDy = Math.abs(g.dy);
+        const cur = latestRef.current;
+
+        // Always capture horizontal swipes anywhere on screen
+        if (absDx > 12 && absDx > absDy * 1.1) return true;
+
+        const overflows =
+          contentHeightRef.current > viewportHeightRef.current + 12;
+        if (
+          !overflows ||
+          backdropTouchRef.current ||
+          chromeTouchRef.current
+        ) {
+          return absDy > 14 && absDy > absDx * 1.1;
+        }
+
+        // Scrollable content: down near top closes; up triggers AI if offline or near bottom
+        if (
+          g.dy > 14 &&
+          absDy > absDx * 1.15 &&
+          scrollOffsetRef.current <= 24
+        ) {
+          return true;
+        }
+        const canScrollDown =
+          scrollOffsetRef.current <
+          contentHeightRef.current - viewportHeightRef.current - 12;
+        if (
+          g.dy < -14 &&
+          absDy > absDx * 1.15 &&
+          (!cur.isAi || !canScrollDown)
+        ) {
+          return true;
+        }
+        return false;
+      },
+      onPanResponderGrant: () => {
+        gestureHandledRef.current = false;
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderRelease: (_, g) => {
+        chromeTouchRef.current = false;
+        backdropTouchRef.current = false;
+        finishGesture(g.dx, g.dy);
+      },
+      onPanResponderTerminate: (_, g) => {
+        chromeTouchRef.current = false;
+        backdropTouchRef.current = false;
+        finishGesture(g.dx, g.dy);
+      },
+    })
+  ).current;
 
   if (!target) return null;
-
-  const isAi = analysis?.source === 'ai';
   const readingFull = analysis?.reading_full?.trim() ?? '';
   const translationVi =
     analysis?.translation_vi?.trim() || target.existingTranslationVi?.trim() || '';
@@ -230,12 +279,16 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <View style={[styles.backdrop, { backgroundColor: theme.backdrop }]}>
-        <Pressable style={styles.dismissArea} onPress={onClose} />
+      <View
+        {...panResponder.panHandlers}
+        style={[styles.backdrop, { backgroundColor: theme.backdrop }]}
+      >
+        <Pressable
+          style={styles.dismissArea}
+          onPressIn={handleBackdropTouchStart}
+          onPress={onClose}
+        />
         <View
-          onTouchStart={handleSheetTouchStart}
-          onTouchEnd={handleSheetTouchEnd}
-          onTouchCancel={handleSheetTouchCancel}
           style={[
             styles.sheet,
             {

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -84,6 +85,12 @@ export function DeckOptionsForm({
   const [maxIntervalDays, setMaxIntervalDays] = useState(
     String(deck.config.maxIntervalDays)
   );
+  const [autoPlayFrontAudio, setAutoPlayFrontAudio] = useState(
+    Boolean(deck.config.autoPlayFrontAudio)
+  );
+  const [autoPlayBackAudio, setAutoPlayBackAudio] = useState(
+    Boolean(deck.config.autoPlayBackAudio)
+  );
 
   const parseNum = (raw: string, fallback: number, min: number, max: number) => {
     const n = Number(raw.replace(',', '.'));
@@ -114,6 +121,8 @@ export function DeckOptionsForm({
       hardIntervalMultiplier: parseNum(hardMultiplier, 120, 50, 200) / 100,
       leechThreshold: Math.round(parseNum(leechThreshold, 8, 2, 50)),
       maxIntervalDays: Math.round(parseNum(maxIntervalDays, 36500, 30, 36500)),
+      autoPlayFrontAudio,
+      autoPlayBackAudio,
     };
 
     void onSave({
@@ -432,6 +441,56 @@ export function DeckOptionsForm({
         </View>
       )}
 
+      {/* Audio TTS */}
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: theme.card, borderColor: theme.borderSubtle },
+        ]}
+      >
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>
+          Âm thanh tự động khi ôn tập (TTS)
+        </Text>
+        <View style={styles.switchRow}>
+          <View style={styles.switchTextWrap}>
+            <Text style={[styles.switchLabel, { color: theme.text }]}>
+              Tự đọc khi mở mặt trước
+            </Text>
+            <Text style={[styles.helperText, { color: theme.textMuted }]}>
+              Phát âm từ vựng ngay khi thẻ xuất hiện
+            </Text>
+          </View>
+          <Switch
+            value={autoPlayFrontAudio}
+            onValueChange={setAutoPlayFrontAudio}
+            trackColor={{ false: theme.border, true: theme.primary + '88' }}
+            thumbColor={autoPlayFrontAudio ? theme.primary : theme.surface}
+          />
+        </View>
+        <View
+          style={[
+            styles.switchRow,
+            styles.switchRowBorder,
+            { borderTopColor: theme.divider },
+          ]}
+        >
+          <View style={styles.switchTextWrap}>
+            <Text style={[styles.switchLabel, { color: theme.text }]}>
+              Tự đọc khi lật mặt sau
+            </Text>
+            <Text style={[styles.helperText, { color: theme.textMuted }]}>
+              Đọc câu ví dụ (hoặc từ vựng) khi hiện đáp án
+            </Text>
+          </View>
+          <Switch
+            value={autoPlayBackAudio}
+            onValueChange={setAutoPlayBackAudio}
+            trackColor={{ false: theme.border, true: theme.primary + '88' }}
+            thumbColor={autoPlayBackAudio ? theme.primary : theme.surface}
+          />
+        </View>
+      </View>
+
       {/* Advanced / Leech */}
       <View
         style={[
@@ -594,6 +653,24 @@ const styles = StyleSheet.create({
   twoCol: {
     flexDirection: 'row',
     gap: spacing.md,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  switchRowBorder: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.md,
+  },
+  switchTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  switchLabel: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   col: {
     flex: 1,

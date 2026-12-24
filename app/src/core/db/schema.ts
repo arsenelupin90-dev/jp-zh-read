@@ -1,9 +1,21 @@
-import { AppSettings } from '../types';
+import { AppSettings, StudySwipeConfig } from '../types';
 
 export const DEFAULT_DECK_IDS = {
   JAPANESE: 'deck_ja_default',
   CHINESE: 'deck_zh_default',
 } as const;
+
+export const DEFAULT_STUDY_SWIPE_CONFIG: StudySwipeConfig = {
+  enabled: true,
+  frontLeft: 'reveal',
+  frontRight: 'reveal',
+  frontUp: 'reveal',
+  frontDown: 'speak',
+  backLeft: 'again',
+  backRight: 'good',
+  backUp: 'easy',
+  backDown: 'hard',
+};
 
 export const DEFAULT_SETTINGS: AppSettings = {
   feedUrl: 'https://raw.githubusercontent.com/arsenelupin90-dev/jp-zh-read/main/docs/feed/manifest.json',
@@ -19,6 +31,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   geminiApiKey: '',
   geminiModel: 'auto',
   bookServerUrl: '',
+  readerFontSize: 20,
+  defaultDeckIdJa: 'ask',
+  defaultDeckIdZh: 'ask',
+  studySwipeConfig: { ...DEFAULT_STUDY_SWIPE_CONFIG },
 };
 
 export const SCHEMA_SQL = `

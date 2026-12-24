@@ -260,6 +260,34 @@ export default function DecksScreen() {
             onPress={() =>
               router.push({
                 pathname: '/deck-settings/[deckId]',
+                params: { deckId: item.id, tab: 'cards' },
+              })
+            }
+            style={[
+              styles.settingsBtn,
+              {
+                backgroundColor: theme.surfaceAlt,
+                borderColor: theme.borderSubtle,
+              },
+            ]}
+          >
+            <Ionicons
+              name="list-outline"
+              size={17}
+              color={theme.textSecondary}
+            />
+            <Text
+              style={[styles.settingsBtnText, { color: theme.textSecondary }]}
+            >
+              Thẻ
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() =>
+              router.push({
+                pathname: '/deck-settings/[deckId]',
                 params: { deckId: item.id },
               })
             }

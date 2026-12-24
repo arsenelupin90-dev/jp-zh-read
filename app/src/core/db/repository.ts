@@ -22,7 +22,9 @@ import {
   SentenceAnalysis,
   StorageStats,
   StudyQueueResult,
+  StudySwipeConfig,
   SyncedPackRecord,
+  UpdateCardContentInput,
   VocabEntry,
   VocabFilter,
   VocabWithStatus,
@@ -36,7 +38,12 @@ import {
   getStudyQueueStats,
   reviewCard,
 } from '../srs/scheduler';
-import { DEFAULT_DECK_IDS, DEFAULT_SETTINGS, SCHEMA_SQL } from './schema';
+import {
+  DEFAULT_DECK_IDS,
+  DEFAULT_SETTINGS,
+  DEFAULT_STUDY_SWIPE_CONFIG,
+  SCHEMA_SQL,
+} from './schema';
 
 const VOCAB_DIGIT_RE = /[0-9０-９]/;
 const VOCAB_CJK_KANA_RE =
@@ -1231,6 +1238,46 @@ export class AppRepository {
     await this.insertCard({ ...card, updatedAt: Date.now() });
   }
 
+  async updateCardContent(
+    cardId: string,
+    updates: UpdateCardContentInput
+  ): Promise<Card | null> {
+    const existing = await this.getCardById(cardId);
+    if (!existing) return null;
+    const updated: Card = {
+      ...existing,
+      frontWord:
+        updates.frontWord !== undefined
+          ? updates.frontWord.trim() || existing.frontWord
+          : existing.frontWord,
+      reading: updates.reading !== undefined ? updates.reading.trim() : existing.reading,
+      hanViet: updates.hanViet !== undefined ? updates.hanViet.trim() : existing.hanViet,
+      simplified:
+        updates.simplified !== undefined ? updates.simplified : existing.simplified,
+      traditional:
+        updates.traditional !== undefined ? updates.traditional : existing.traditional,
+      level: updates.level !== undefined ? updates.level : existing.level,
+      pos: updates.pos !== undefined ? updates.pos.trim() : existing.pos,
+      meaningsVi:
+        updates.meaningsVi !== undefined ? updates.meaningsVi : existing.meaningsVi,
+      meaningsEn:
+        updates.meaningsEn !== undefined ? updates.meaningsEn : existing.meaningsEn,
+      exampleSentence:
+        updates.exampleSentence !== undefined
+          ? updates.exampleSentence.trim()
+          : existing.exampleSentence,
+      exampleTranslationVi:
+        updates.exampleTranslationVi !== undefined
+          ? updates.exampleTranslationVi.trim()
+          : existing.exampleTranslationVi,
+      suspended:
+        updates.suspended !== undefined ? updates.suspended : existing.suspended,
+      updatedAt: Date.now(),
+    };
+    await this.insertCard(updated);
+    return updated;
+  }
+
   async toggleSuspendCard(cardId: string): Promise<Card | null> {
     const card = await this.getCardById(cardId);
     if (!card) return null;
@@ -1397,6 +1444,25 @@ export class AppRepository {
         return raw;
       })(),
       bookServerUrl: map.bookServerUrl ?? DEFAULT_SETTINGS.bookServerUrl,
+      readerFontSize: (() => {
+        const parsed = Number(map.readerFontSize);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          return DEFAULT_SETTINGS.readerFontSize;
+        }
+        return Math.max(14, Math.min(32, Math.round(parsed)));
+      })(),
+      defaultDeckIdJa:
+        map.defaultDeckIdJa && map.defaultDeckIdJa.trim().length > 0
+          ? map.defaultDeckIdJa.trim()
+          : DEFAULT_SETTINGS.defaultDeckIdJa,
+      defaultDeckIdZh:
+        map.defaultDeckIdZh && map.defaultDeckIdZh.trim().length > 0
+          ? map.defaultDeckIdZh.trim()
+          : DEFAULT_SETTINGS.defaultDeckIdZh,
+      studySwipeConfig: {
+        ...DEFAULT_STUDY_SWIPE_CONFIG,
+        ...safeJsonParse<Partial<StudySwipeConfig>>(map.studySwipeConfig, {}),
+      },
     };
   }
 
@@ -1404,11 +1470,12 @@ export class AppRepository {
     await this.db.withTransactionAsync(async () => {
       for (const [key, value] of Object.entries(partial)) {
         if (value === undefined) continue;
-        const serialized = Array.isArray(value)
-          ? JSON.stringify(value)
-          : value === null
+        const serialized =
+          value === null
             ? ''
-            : String(value);
+            : typeof value === 'object'
+              ? JSON.stringify(value)
+              : String(value);
         await this.db.runAsync(
           `INSERT INTO settings (key, value) VALUES (?, ?)
            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

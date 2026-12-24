@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  PanResponder,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +16,8 @@ import type {
   IntervalPreview,
   ReviewRating,
   StudyQueueStats,
+  StudySwipeAction,
+  StudySwipeConfig,
 } from '../../core';
 import { speakWord } from '../../core';
 import {
@@ -24,6 +30,37 @@ import {
 } from '../theme';
 import { Badge } from './Badge';
 
+const SWIPE_ACTION_SHORT_LABELS: Record<StudySwipeAction, string> = {
+  none: '',
+  reveal: 'Lật',
+  again: 'Lại',
+  hard: 'Khó',
+  good: 'Tốt',
+  easy: 'Dễ',
+  speak: 'Đọc',
+};
+
+function buildSwipeHint(cfg: StudySwipeConfig | undefined, revealed: boolean): string {
+  if (!cfg || !cfg.enabled) return '';
+  const entries: Array<[string, StudySwipeAction]> = revealed
+    ? [
+        ['←', cfg.backLeft],
+        ['→', cfg.backRight],
+        ['↑', cfg.backUp],
+        ['↓', cfg.backDown],
+      ]
+    : [
+        ['←', cfg.frontLeft],
+        ['→', cfg.frontRight],
+        ['↑', cfg.frontUp],
+        ['↓', cfg.frontDown],
+      ];
+  const parts = entries
+    .filter(([, act]) => act !== 'none')
+    .map(([arrow, act]) => `${arrow} ${SWIPE_ACTION_SHORT_LABELS[act]}`);
+  return parts.length > 0 ? `Vuốt: ${parts.join(' · ')}` : '';
+}
+
 interface FlashcardViewProps {
   card: Card;
   stats: StudyQueueStats;
@@ -31,6 +68,9 @@ interface FlashcardViewProps {
   revealed: boolean;
   showHintDefault: boolean;
   ttsRate: number;
+  autoPlayFrontAudio?: boolean;
+  autoPlayBackAudio?: boolean;
+  swipeConfig?: StudySwipeConfig;
   theme: ThemeColors;
   onReveal: () => void;
   onRate: (rating: ReviewRating) => void;
@@ -43,11 +83,38 @@ export function FlashcardView({
   revealed,
   showHintDefault,
   ttsRate,
+  autoPlayFrontAudio = false,
+  autoPlayBackAudio = false,
+  swipeConfig,
   theme,
   onReveal,
   onRate,
 }: FlashcardViewProps) {
   const [showReadingHint, setShowReadingHint] = useState(showHintDefault);
+
+  // Scroll tracking for full-container PanResponder 4-way swipe gestures
+  const scrollOffsetRef = useRef(0);
+  const viewportHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const gestureHandledRef = useRef(false);
+
+  // Auto-play front audio once when card appears
+  useEffect(() => {
+    if (autoPlayFrontAudio && !revealed) {
+      void speakWord(card.frontWord, card.script, ttsRate);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.id]);
+
+  // Auto-play back audio when flipping to answer
+  const prevRevealedRef = useRef(revealed);
+  useEffect(() => {
+    if (!prevRevealedRef.current && revealed && autoPlayBackAudio) {
+      const text = card.exampleSentence || card.frontWord;
+      void speakWord(text, card.script, ttsRate);
+    }
+    prevRevealedRef.current = revealed;
+  }, [card.id, revealed, autoPlayBackAudio, card.exampleSentence, card.frontWord, card.script, ttsRate]);
 
   const totalRemaining =
     stats.newRemaining + stats.learningDue + stats.reviewRemaining;
@@ -110,8 +177,142 @@ export function FlashcardView({
     }
   };
 
+  const executeSwipeAction = (action: StudySwipeAction) => {
+    switch (action) {
+      case 'reveal':
+        if (!revealed) onReveal();
+        break;
+      case 'again':
+        if (revealed) onRate(1);
+        break;
+      case 'hard':
+        if (revealed) onRate(2);
+        break;
+      case 'good':
+        if (revealed) onRate(3);
+        break;
+      case 'easy':
+        if (revealed) onRate(4);
+        break;
+      case 'speak':
+        handlePlayWord();
+        break;
+      case 'none':
+      default:
+        break;
+    }
+  };
+
+  const latestRef = useRef({
+    swipeConfig,
+    revealed,
+    executeSwipeAction,
+  });
+  latestRef.current = {
+    swipeConfig,
+    revealed,
+    executeSwipeAction,
+  };
+
+  const finishGesture = useRef((dx: number, dy: number) => {
+    if (gestureHandledRef.current) return;
+    gestureHandledRef.current = true;
+
+    const cur = latestRef.current;
+    if (!cur.swipeConfig?.enabled) return;
+
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+
+    if (absDx >= 38 && absDx > absDy) {
+      const action =
+        dx < 0
+          ? cur.revealed
+            ? cur.swipeConfig.backLeft
+            : cur.swipeConfig.frontLeft
+          : cur.revealed
+            ? cur.swipeConfig.backRight
+            : cur.swipeConfig.frontRight;
+      cur.executeSwipeAction(action);
+      return;
+    }
+
+    if (absDy >= 42 && absDy > absDx) {
+      const action =
+        dy > 0
+          ? cur.revealed
+            ? cur.swipeConfig.backDown
+            : cur.swipeConfig.frontDown
+          : cur.revealed
+            ? cur.swipeConfig.backUp
+            : cur.swipeConfig.frontUp;
+      cur.executeSwipeAction(action);
+    }
+  }).current;
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onStartShouldSetPanResponderCapture: () => false,
+      onMoveShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_, g) => {
+        const cur = latestRef.current;
+        if (!cur.swipeConfig?.enabled) return false;
+        const absDx = Math.abs(g.dx);
+        const absDy = Math.abs(g.dy);
+
+        // Always capture horizontal swipes anywhere on the study screen
+        if (absDx > 14 && absDx > absDy * 1.15) return true;
+
+        const overflows =
+          contentHeightRef.current > viewportHeightRef.current + 12;
+        if (!overflows) {
+          return absDy > 14 && absDy > absDx * 1.15;
+        }
+        if (
+          g.dy > 14 &&
+          absDy > absDx * 1.15 &&
+          scrollOffsetRef.current <= 16
+        ) {
+          return true;
+        }
+        const canScrollDown =
+          scrollOffsetRef.current <
+          contentHeightRef.current - viewportHeightRef.current - 12;
+        if (g.dy < -14 && absDy > absDx * 1.15 && !canScrollDown) {
+          return true;
+        }
+        return false;
+      },
+      onPanResponderGrant: () => {
+        gestureHandledRef.current = false;
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderRelease: (_, g) => {
+        finishGesture(g.dx, g.dy);
+      },
+      onPanResponderTerminate: (_, g) => {
+        finishGesture(g.dx, g.dy);
+      },
+    })
+  ).current;
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+  };
+
+  const handleScrollLayout = (e: LayoutChangeEvent) => {
+    viewportHeightRef.current = e.nativeEvent.layout.height;
+  };
+
+  const handleContentSizeChange = (_w: number, h: number) => {
+    contentHeightRef.current = h;
+  };
+
+  const swipeHintText = buildSwipeHint(swipeConfig, revealed);
+
   return (
-    <View style={styles.root}>
+    <View {...panResponder.panHandlers} style={styles.root}>
       {/* Progress & Anki queue counters */}
       <View style={styles.statsHeader}>
         <View style={styles.counterGroup}>
@@ -152,6 +353,10 @@ export function FlashcardView({
         style={styles.cardScroll}
         contentContainerStyle={styles.cardScrollContent}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={handleScroll}
+        onLayout={handleScrollLayout}
+        onContentSizeChange={handleContentSizeChange}
       >
         <View
           style={[
@@ -399,6 +604,14 @@ export function FlashcardView({
           },
         ]}
       >
+        {swipeHintText ? (
+          <Text
+            numberOfLines={1}
+            style={[styles.swipeHintText, { color: theme.textMuted }]}
+          >
+            {swipeHintText}
+          </Text>
+        ) : null}
         {!revealed ? (
           <TouchableOpacity
             activeOpacity={0.85}
@@ -612,6 +825,12 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+    gap: 6,
+  },
+  swipeHintText: {
+    fontSize: 11,
+    fontWeight: '500',
+    textAlign: 'center',
   },
   revealBtn: {
     paddingVertical: spacing.md + 2,

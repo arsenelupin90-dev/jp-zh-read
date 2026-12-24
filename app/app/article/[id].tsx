@@ -4,6 +4,8 @@ import {
   AppState,
   FlatList,
   ListRenderItemInfo,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -11,6 +13,7 @@ import {
   ViewToken,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JsStack } from '../../src/ui/navigation/JsStack';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -223,6 +226,8 @@ interface IsolatedTTSBarProps {
   theme: ThemeColors;
   player: SentenceTTSPlayer;
   initialRate: number;
+  fontSize: number;
+  onSelectFontSize: (size: number) => void;
   subscribe: (listener: (state: TTSPlayerState) => void) => () => void;
   onStopComplete: () => void;
 }
@@ -232,6 +237,8 @@ const IsolatedTTSBar = React.memo(function IsolatedTTSBar({
   theme,
   player,
   initialRate,
+  fontSize,
+  onSelectFontSize,
   subscribe,
   onStopComplete,
 }: IsolatedTTSBarProps) {
@@ -270,11 +277,13 @@ const IsolatedTTSBar = React.memo(function IsolatedTTSBar({
     <TTSPlayerBar
       theme={theme}
       playerState={ttsState}
+      fontSize={fontSize}
       onPlayPause={handlePlayPause}
       onPrev={handlePrev}
       onNext={handleNext}
       onStop={handleStop}
       onSelectRate={handleSelectRate}
+      onSelectFontSize={onSelectFontSize}
     />
   );
 });
@@ -282,10 +291,12 @@ const IsolatedTTSBar = React.memo(function IsolatedTTSBar({
 export default function ArticleReaderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const {
     repo,
     theme,
     settings,
+    updateSettings,
     toggleHighlightLevel,
     setWordStatus,
     bumpDataVersion,
@@ -307,7 +318,13 @@ export default function ArticleReaderScreen() {
   const showRuby = settings.showFuriganaPinyin;
   const highlightMode: HighlightMode =
     settings.highlightMode === 'off' ? 'off' : 'level';
-  const currentFontSize = DEFAULT_FONT_SIZE;
+  const currentFontSize = settings.readerFontSize || DEFAULT_FONT_SIZE;
+
+  // Auto-hide top header on scroll down
+  const [headerVisible, setHeaderVisible] = useState(true);
+  const headerVisibleRef = useRef(true);
+  const lastScrollYRef = useRef(0);
+  const scrollDeltaAccumRef = useRef(0);
 
   // Title manual translation toggle (news only, collapsed by default)
   const [titleTransOpen, setTitleTransOpen] = useState(false);
@@ -496,6 +513,10 @@ export default function ArticleReaderScreen() {
     clearRestoreTimers();
     vocabCacheRef.current.clear();
     setTitleTransOpen(false);
+    setHeaderVisible(true);
+    headerVisibleRef.current = true;
+    lastScrollYRef.current = 0;
+    scrollDeltaAccumRef.current = 0;
     setPopupCtx(null);
     setSelectedPos(null);
     setAnalysisTarget(null);
@@ -837,6 +858,51 @@ export default function ArticleReaderScreen() {
       persistBookProgress(latestVisibleParaRef.current, false);
     }
   }, [persistBookProgress]);
+
+  const handleListScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      const dy = y - lastScrollYRef.current;
+      lastScrollYRef.current = y;
+
+      if (y <= 24) {
+        scrollDeltaAccumRef.current = 0;
+        if (!headerVisibleRef.current) {
+          headerVisibleRef.current = true;
+          setHeaderVisible(true);
+        }
+        return;
+      }
+
+      if ((dy > 0 && scrollDeltaAccumRef.current < 0) || (dy < 0 && scrollDeltaAccumRef.current > 0)) {
+        scrollDeltaAccumRef.current = dy;
+      } else {
+        scrollDeltaAccumRef.current += dy;
+      }
+
+      if (dy > 0 && scrollDeltaAccumRef.current > 30 && y > 56) {
+        if (headerVisibleRef.current) {
+          headerVisibleRef.current = false;
+          setHeaderVisible(false);
+        }
+        scrollDeltaAccumRef.current = 0;
+      } else if (dy < 0 && scrollDeltaAccumRef.current < -18) {
+        if (!headerVisibleRef.current) {
+          headerVisibleRef.current = true;
+          setHeaderVisible(true);
+        }
+        scrollDeltaAccumRef.current = 0;
+      }
+    },
+    []
+  );
+
+  const handleSelectFontSize = useCallback(
+    (size: number) => {
+      void updateSettings({ readerFontSize: size });
+    },
+    [updateSettings]
+  );
 
   // Silent book reading progress & bottom TTS sentence sync via FlatList viewable items
   const viewabilityConfig = useRef({
@@ -1483,11 +1549,18 @@ export default function ArticleReaderScreen() {
 
   return (
     <View
-      style={[styles.container, { backgroundColor: theme.readerBackground }]}
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.readerBackground,
+          paddingTop: headerVisible ? 0 : insets.top,
+        },
+      ]}
     >
       <JsStack.Screen
         options={{
           title: headerScreenTitle,
+          headerShown: headerVisible,
           headerRight: !isBookChapter
             ? () => (
                 <TouchableOpacity
@@ -1531,6 +1604,8 @@ export default function ArticleReaderScreen() {
         updateCellsBatchingPeriod={30}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         onScrollBeginDrag={handleScrollBeginDrag}
+        onScroll={handleListScroll}
+        scrollEventThrottle={32}
         onMomentumScrollEnd={handleScrollSettled}
         onScrollEndDrag={handleScrollSettled}
         viewabilityConfig={viewabilityConfig}
@@ -1542,6 +1617,8 @@ export default function ArticleReaderScreen() {
         theme={theme}
         player={playerRef.current}
         initialRate={settings.defaultTtsRate}
+        fontSize={currentFontSize}
+        onSelectFontSize={handleSelectFontSize}
         subscribe={subscribeTts}
         onStopComplete={handleStopComplete}
       />
@@ -1554,6 +1631,11 @@ export default function ArticleReaderScreen() {
         ttsRate={ttsRateRef.current}
         showHanViet={settings.showHanViet}
         decks={decks}
+        defaultDeckId={
+          article.language === 'ja'
+            ? settings.defaultDeckIdJa
+            : settings.defaultDeckIdZh
+        }
         onClose={handleCloseWordPopup}
         onAddToDeck={handleAddToDeck}
         hasCardInDeck={repo ? handleHasCardInDeck : undefined}
@@ -1635,10 +1717,9 @@ const styles = StyleSheet.create({
     height: spacing.md,
   },
   paragraphCard: {
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: spacing.md + 2,
-    gap: spacing.md,
+    paddingVertical: 2,
+    paddingHorizontal: 0,
+    gap: spacing.sm,
   },
   sentencesCol: {
     gap: spacing.md,

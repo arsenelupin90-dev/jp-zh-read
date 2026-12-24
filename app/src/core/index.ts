@@ -5,7 +5,12 @@
 export * from './types';
 
 // Database & Repository
-export { SCHEMA_SQL, DEFAULT_DECK_IDS, DEFAULT_SETTINGS } from './db/schema';
+export {
+  SCHEMA_SQL,
+  DEFAULT_DECK_IDS,
+  DEFAULT_SETTINGS,
+  DEFAULT_STUDY_SWIPE_CONFIG,
+} from './db/schema';
 export { AppRepository } from './db/repository';
 export { createExpoSqliteAdapter, initializeAppDatabase } from './db/expoAdapter';
 

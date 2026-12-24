@@ -27,6 +27,8 @@ export const DEFAULT_DECK_CONFIG: DeckConfig = {
   lapseNewIntervalMultiplier: 0.0,
   leechThreshold: 8,
   desiredRetention: 0.9,
+  autoPlayFrontAudio: false,
+  autoPlayBackAudio: false,
 };
 
 function clamp(value: number, min: number, max: number): number {

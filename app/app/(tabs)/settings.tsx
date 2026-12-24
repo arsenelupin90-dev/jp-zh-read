@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
@@ -12,7 +14,14 @@ import {
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { GEMINI_MODEL_OPTIONS, type StorageStats } from '../../src/core';
+import {
+  DEFAULT_STUDY_SWIPE_CONFIG,
+  GEMINI_MODEL_OPTIONS,
+  type Deck,
+  type StorageStats,
+  type StudySwipeAction,
+  type StudySwipeConfig,
+} from '../../src/core';
 import { useApp } from '../../src/ui/context/AppContext';
 import {
   formatPublishedDate,
@@ -41,7 +50,63 @@ export default function SettingsScreen() {
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [savedKeyNotice, setSavedKeyNotice] = useState(false);
   const [stats, setStats] = useState<StorageStats | null>(null);
+  const [decks, setDecks] = useState<Deck[]>([]);
   const [savedUrlNotice, setSavedUrlNotice] = useState(false);
+  const [editingSwipeKey, setEditingSwipeKey] = useState<
+    Exclude<keyof StudySwipeConfig, 'enabled'> | null
+  >(null);
+
+  const SWIPE_ACTION_LABELS: Record<StudySwipeAction, string> = {
+    none: 'Tắt',
+    reveal: 'Lật đáp án',
+    again: 'Lại (Again)',
+    hard: 'Khó (Hard)',
+    good: 'Tốt (Good)',
+    easy: 'Dễ (Easy)',
+    speak: 'Đọc phát âm',
+  };
+
+  const FRONT_SWIPE_ACTIONS: StudySwipeAction[] = ['reveal', 'speak', 'none'];
+  const BACK_SWIPE_ACTIONS: StudySwipeAction[] = [
+    'again',
+    'hard',
+    'good',
+    'easy',
+    'speak',
+    'none',
+  ];
+
+  const SWIPE_FIELDS: Array<{
+    key: Exclude<keyof StudySwipeConfig, 'enabled'>;
+    label: string;
+    face: 'front' | 'back';
+  }> = [
+    { key: 'frontLeft', label: 'Vuốt trái ←', face: 'front' },
+    { key: 'frontRight', label: 'Vuốt phải →', face: 'front' },
+    { key: 'frontUp', label: 'Vuốt lên ↑', face: 'front' },
+    { key: 'frontDown', label: 'Vuốt xuống ↓', face: 'front' },
+    { key: 'backLeft', label: 'Vuốt trái ←', face: 'back' },
+    { key: 'backRight', label: 'Vuốt phải →', face: 'back' },
+    { key: 'backUp', label: 'Vuốt lên ↑', face: 'back' },
+    { key: 'backDown', label: 'Vuốt xuống ↓', face: 'back' },
+  ];
+
+  const swipeCfg = settings.studySwipeConfig ?? DEFAULT_STUDY_SWIPE_CONFIG;
+  const activeSwipeField = editingSwipeKey
+    ? SWIPE_FIELDS.find((f) => f.key === editingSwipeKey) ?? null
+    : null;
+
+  const updateSwipeField = (
+    key: keyof StudySwipeConfig,
+    value: boolean | StudySwipeAction
+  ) => {
+    void updateSettings({
+      studySwipeConfig: {
+        ...swipeCfg,
+        [key]: value,
+      },
+    });
+  };
 
   useEffect(() => {
     setFeedUrlDraft(settings.feedUrl);
@@ -53,8 +118,9 @@ export default function SettingsScreen() {
 
   const loadStats = useCallback(async () => {
     if (!repo) return;
-    const s = await repo.getStorageStats();
+    const [s, d] = await Promise.all([repo.getStorageStats(), repo.getDecks()]);
     setStats(s);
+    setDecks(d);
   }, [repo]);
 
   useEffect(() => {
@@ -417,6 +483,243 @@ export default function SettingsScreen() {
         </View>
       </View>
 
+      {/* Default Anki Deck by Language */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: theme.card, borderColor: theme.borderSubtle },
+        ]}
+      >
+        <View style={styles.sectionHeader}>
+          <Ionicons name="layers-outline" size={19} color={theme.primary} />
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            Bộ thẻ Anki mặc định khi đọc
+          </Text>
+        </View>
+        <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+          App tự nhận diện bài báo / truyện đang đọc là tiếng Nhật hay tiếng
+          Trung. Chọn bộ thẻ mặc định để thêm nhanh 1 chạm (hoặc vuốt lên) không
+          cần chọn lại.
+        </Text>
+
+        <Text style={[styles.label, { color: theme.textSecondary, marginTop: 4 }]}>
+          Khi đọc tiếng Nhật (JA)
+        </Text>
+        <View style={styles.pillRow}>
+          {[{ id: 'ask', name: 'Tự chọn mỗi lần' }, ...decks].map((opt) => {
+            const active = (settings.defaultDeckIdJa || 'ask') === opt.id;
+            return (
+              <TouchableOpacity
+                key={`ja-${opt.id}`}
+                activeOpacity={0.75}
+                onPress={() => void updateSettings({ defaultDeckIdJa: opt.id })}
+                style={[
+                  styles.modelPill,
+                  {
+                    backgroundColor: active
+                      ? theme.primaryMuted
+                      : theme.surfaceAlt,
+                    borderColor: active ? theme.primary : theme.borderSubtle,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.optionPillText,
+                    { color: active ? theme.primary : theme.textSecondary },
+                  ]}
+                >
+                  {opt.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <Text style={[styles.label, { color: theme.textSecondary, marginTop: 6 }]}>
+          Khi đọc tiếng Trung (ZH)
+        </Text>
+        <View style={styles.pillRow}>
+          {[{ id: 'ask', name: 'Tự chọn mỗi lần' }, ...decks].map((opt) => {
+            const active = (settings.defaultDeckIdZh || 'ask') === opt.id;
+            return (
+              <TouchableOpacity
+                key={`zh-${opt.id}`}
+                activeOpacity={0.75}
+                onPress={() => void updateSettings({ defaultDeckIdZh: opt.id })}
+                style={[
+                  styles.modelPill,
+                  {
+                    backgroundColor: active
+                      ? theme.primaryMuted
+                      : theme.surfaceAlt,
+                    borderColor: active ? theme.primary : theme.borderSubtle,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.optionPillText,
+                    { color: active ? theme.primary : theme.textSecondary },
+                  ]}
+                >
+                  {opt.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Customizable Study Swipes */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: theme.card, borderColor: theme.borderSubtle },
+        ]}
+      >
+        <View style={styles.sectionHeader}>
+          <Ionicons name="hand-left-outline" size={19} color={theme.primary} />
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            Thao tác vuốt khi học Flashcards
+          </Text>
+        </View>
+
+        <View style={styles.switchRowPlain}>
+          <View style={styles.switchInfo}>
+            <Text style={[styles.rowTitle, { color: theme.text }]}>
+              Bật thao tác vuốt
+            </Text>
+            <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+              Tùy chỉnh hành động cho từng hướng vuốt ở mặt trước và mặt sau
+            </Text>
+          </View>
+          <Switch
+            value={swipeCfg.enabled}
+            onValueChange={(val) => updateSwipeField('enabled', val)}
+            trackColor={{ false: theme.border, true: theme.primary + '88' }}
+            thumbColor={swipeCfg.enabled ? theme.primary : theme.surface}
+          />
+        </View>
+
+        {swipeCfg.enabled ? (
+          <>
+            <Text
+              style={[
+                styles.label,
+                { color: theme.textSecondary, marginTop: spacing.xs },
+              ]}
+            >
+              Mặt trước (chưa lật đáp án)
+            </Text>
+            <View style={styles.swipeList}>
+              {SWIPE_FIELDS.filter((f) => f.face === 'front').map((field) => (
+                <TouchableOpacity
+                  key={field.key}
+                  activeOpacity={0.75}
+                  onPress={() => setEditingSwipeKey(field.key)}
+                  style={[
+                    styles.swipeRow,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      borderColor: theme.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.swipeRowLabel, { color: theme.text }]}>
+                    {field.label}
+                  </Text>
+                  <View style={styles.swipeRowRight}>
+                    <Text
+                      style={[
+                        styles.swipeRowValue,
+                        { color: theme.primary },
+                      ]}
+                    >
+                      {SWIPE_ACTION_LABELS[swipeCfg[field.key]]}
+                    </Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={15}
+                      color={theme.textMuted}
+                    />
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text
+              style={[
+                styles.label,
+                { color: theme.textSecondary, marginTop: spacing.xs },
+              ]}
+            >
+              Mặt sau (đã lật đáp án)
+            </Text>
+            <View style={styles.swipeList}>
+              {SWIPE_FIELDS.filter((f) => f.face === 'back').map((field) => (
+                <TouchableOpacity
+                  key={field.key}
+                  activeOpacity={0.75}
+                  onPress={() => setEditingSwipeKey(field.key)}
+                  style={[
+                    styles.swipeRow,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      borderColor: theme.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.swipeRowLabel, { color: theme.text }]}>
+                    {field.label}
+                  </Text>
+                  <View style={styles.swipeRowRight}>
+                    <Text
+                      style={[
+                        styles.swipeRowValue,
+                        { color: theme.primary },
+                      ]}
+                    >
+                      {SWIPE_ACTION_LABELS[swipeCfg[field.key]]}
+                    </Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={15}
+                      color={theme.textMuted}
+                    />
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() =>
+                void updateSettings({
+                  studySwipeConfig: { ...DEFAULT_STUDY_SWIPE_CONFIG },
+                })
+              }
+              style={styles.resetSwipeRow}
+            >
+              <Ionicons
+                name="refresh-outline"
+                size={15}
+                color={theme.textSecondary}
+              />
+              <Text
+                style={{
+                  color: theme.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: '600',
+                }}
+              >
+                Khôi phục thao tác vuốt mặc định
+              </Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
+      </View>
+
       {/* Gemini AI Optional Analysis Card */}
       <View
         style={[
@@ -632,6 +935,81 @@ export default function SettingsScreen() {
           Lần đồng bộ gần nhất: {formatLastSync(stats?.lastSyncAt ?? null)}
         </Text>
       </View>
+      <Modal
+        visible={activeSwipeField !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingSwipeKey(null)}
+      >
+        <View style={[styles.modalBackdrop, { backgroundColor: theme.backdrop }]}>
+          <Pressable
+            style={styles.modalDismiss}
+            onPress={() => setEditingSwipeKey(null)}
+          />
+          <View
+            style={[
+              styles.modalSheet,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <View style={[styles.modalHandle, { backgroundColor: theme.border }]} />
+            <Text style={[styles.modalTitle, { color: theme.text }]}>
+              {activeSwipeField
+                ? `${activeSwipeField.face === 'front' ? 'Mặt trước' : 'Mặt sau'} · ${activeSwipeField.label}`
+                : ''}
+            </Text>
+            {activeSwipeField
+              ? (activeSwipeField.face === 'front'
+                  ? FRONT_SWIPE_ACTIONS
+                  : BACK_SWIPE_ACTIONS
+                ).map((action) => {
+                  const selected = swipeCfg[activeSwipeField.key] === action;
+                  return (
+                    <TouchableOpacity
+                      key={action}
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        updateSwipeField(activeSwipeField.key, action);
+                        setEditingSwipeKey(null);
+                      }}
+                      style={[
+                        styles.modalOption,
+                        {
+                          backgroundColor: selected
+                            ? theme.primaryMuted
+                            : 'transparent',
+                          borderBottomColor: theme.divider,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.modalOptionText,
+                          {
+                            color: selected ? theme.primary : theme.text,
+                            fontWeight: selected ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {SWIPE_ACTION_LABELS[action]}
+                      </Text>
+                      {selected ? (
+                        <Ionicons
+                          name="checkmark"
+                          size={18}
+                          color={theme.primary}
+                        />
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                })
+              : null}
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -814,5 +1192,76 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
     marginTop: 2,
+  },
+  swipeList: {
+    gap: 6,
+  },
+  swipeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  swipeRowLabel: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  swipeRowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  swipeRowValue: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  resetSwipeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: spacing.xs + 2,
+  },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  modalDismiss: {
+    flex: 1,
+  },
+  modalSheet: {
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xxl,
+    paddingHorizontal: spacing.lg,
+  },
+  modalHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: spacing.md,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: spacing.sm,
+  },
+  modalOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.sm,
+  },
+  modalOptionText: {
+    fontSize: 15,
   },
 });
