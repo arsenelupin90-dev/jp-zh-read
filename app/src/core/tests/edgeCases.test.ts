@@ -464,6 +464,29 @@ describe('A. Swipe Gesture Adversarial Suite', () => {
     ctrl.touchHandlers.onTouchEnd(makeTouchEvent(180, 300));
     expect(calls).toEqual(['left', 'right']);
   });
+
+  test('SentenceAnalysisModal 3-way thresholds disable swipe-up AI completely and sharpen left/right/down', () => {
+    const threeWayThresholds: SwipeThresholds = {
+      hThreshold: 26,
+      downThreshold: 44,
+      upThreshold: Number.POSITIVE_INFINITY,
+      dominanceRatio: 1.0,
+      vDominanceRatio: 1.35,
+      maxCrossAxisForVertical: 70,
+    };
+
+    // Straight-up swipe never returns 'up'
+    expect(classifySwipe(0, -180, threeWayThresholds)).toBeNull();
+    expect(classifySwipe(-10, -250, threeWayThresholds)).toBeNull();
+
+    // Angled horizontal swipes cleanly resolve to left/right
+    expect(classifySwipe(-42, -38, threeWayThresholds)).toBe('left');
+    expect(classifySwipe(35, 30, threeWayThresholds)).toBe('right');
+    expect(classifySwipe(-30, -26, threeWayThresholds)).toBe('left');
+
+    // Downward swipe cleanly resolves to down
+    expect(classifySwipe(15, 52, threeWayThresholds)).toBe('down');
+  });
 });
 
 // ============================================================

@@ -159,10 +159,10 @@ export const WordPopupModal = React.memo(function WordPopupModal({
   swipeConfigRef.current = {
     enabled: visible && Boolean(context),
     thresholds: {
-      hThreshold: 34,
-      downThreshold: 48,
+      hThreshold: 28,
+      downThreshold: 46,
       upThreshold: 68,
-      dominanceRatio: 1.25,
+      dominanceRatio: 1.1,
       vDominanceRatio: 1.6,
       maxCrossAxisForVertical: 46,
     },
@@ -181,7 +181,7 @@ export const WordPopupModal = React.memo(function WordPopupModal({
         return absDx > 6 || absDy > 6;
       }
       // When deck picker list is open, keep vertical scroll usable unless starting on backdrop/chrome/top
-      if (absDx > 6 && absDx > absDy * 1.15) return true;
+      if (absDx > 6 && absDx >= absDy) return true;
       if (
         dy > 6 &&
         absDy > absDx * 1.25 &&

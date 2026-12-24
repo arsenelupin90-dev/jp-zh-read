@@ -151,8 +151,15 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
     updateOverflowState();
   };
 
+  const swipeConfigRef = useRef<SwipeControllerConfig>({
+    onSwipe: () => undefined,
+  });
+  const swipeController = useRef(
+    createFullScreenSwipeController(() => swipeConfigRef.current)
+  ).current;
+
   const handlePressAi = () => {
-    if (aiLoading) return;
+    if (aiLoading || swipeController.wasSwipeHandled()) return;
     if (!hasGeminiKey) {
       Alert.alert(
         'Chưa có Gemini API key',
@@ -175,18 +182,15 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
 
   const isAi = analysis?.source === 'ai';
 
-  const swipeConfigRef = useRef<SwipeControllerConfig>({
-    onSwipe: () => undefined,
-  });
   swipeConfigRef.current = {
     enabled: visible && Boolean(target),
     thresholds: {
-      hThreshold: 34,
-      downThreshold: 48,
-      upThreshold: 72,
-      dominanceRatio: 1.25,
-      vDominanceRatio: 1.75,
-      maxCrossAxisForVertical: 46,
+      hThreshold: 26,
+      downThreshold: 44,
+      upThreshold: Number.POSITIVE_INFINITY,
+      dominanceRatio: 1.0,
+      vDominanceRatio: 1.35,
+      maxCrossAxisForVertical: 70,
     },
     onTouchStart: () => {
       touchStartScrollYRef.current = scrollOffsetRef.current;
@@ -199,17 +203,20 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
       const absDx = Math.abs(dx);
       const absDy = Math.abs(dy);
 
-      // Horizontal: capture below Android 8dp touch slop anywhere on screen
-      if (absDx > 6 && absDx > absDy * 1.15) return true;
+      // Horizontal: snappier and tolerates natural thumb arcs up to 45°
+      if (absDx > 6 && absDx >= absDy) return true;
+
+      // Steal responder from chrome/footer buttons on any drag so swiping across AI button never triggers onPress
+      if (chromeTouchRef.current && (absDx > 6 || absDy > 6)) return true;
 
       const isOverflows =
         contentHeightRef.current > viewportHeightRef.current + 12;
       const startScrollY = touchStartScrollYRef.current;
 
-      // Swipe-down: close when non-scrollable, on chrome/backdrop, or near top
+      // Swipe-down: close when non-scrollable, on backdrop, or near top
       if (
         dy > 6 &&
-        absDy > absDx * 1.25 &&
+        absDy > absDx * 1.15 &&
         (!isOverflows ||
           backdropTouchRef.current ||
           chromeTouchRef.current ||
@@ -218,22 +225,7 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
         return true;
       }
 
-      // Swipe-up (for AI): strict deliberate vertical swipe only
-      const canScrollDown =
-        startScrollY <
-        contentHeightRef.current - viewportHeightRef.current - 12;
-      if (
-        dy < -10 &&
-        absDy > absDx * 1.5 &&
-        absDx <= 40 &&
-        (!isOverflows ||
-          backdropTouchRef.current ||
-          chromeTouchRef.current ||
-          !canScrollDown)
-      ) {
-        return true;
-      }
-
+      // Upward drag inside ScrollView is strictly native scrolling (swipe-up AI removed)
       return false;
     },
     onSwipe: (direction) => {
@@ -247,19 +239,12 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
         if (canNextSentence !== false) onNextSentence?.();
         return;
       }
-      // Swipe UP -> deep AI analysis
-      if (direction === 'up') {
-        if (!aiLoading) handlePressAi();
-        return;
-      }
       // Swipe DOWN -> close modal
-      onClose();
+      if (direction === 'down') {
+        onClose();
+      }
     },
   };
-
-  const swipeController = useRef(
-    createFullScreenSwipeController(() => swipeConfigRef.current)
-  ).current;
 
   useEffect(() => {
     swipeController.reset();
@@ -342,7 +327,7 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
                 numberOfLines={1}
                 style={[styles.swipeHint, { color: theme.textMuted }]}
               >
-                Vuốt ← câu sau · → câu trước · ↑ AI · ↓ đóng
+                Vuốt ← câu sau · → câu trước · ↓ đóng
               </Text>
 
               {onNextSentence ? (
