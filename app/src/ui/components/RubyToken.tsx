@@ -99,14 +99,13 @@ export const RubyToken = React.memo(function RubyToken({
   } else if (highlightMode === 'level') {
     if (token.lvl) {
       if (!hiddenLevels?.has(token.lvl)) {
+        // HSK / JLPT leveled words: background highlight only (no underline)
         const colors = getLevelBadgeColors(theme, token.lvl);
         bgColor = colors.highlightBg;
-        underlineColor = colors.bar;
-        underlineWidth = 1.5;
       }
     } else if (isNonLevelWordToken(token)) {
       if (!hiddenLevels?.has('other')) {
-        // Non-HSK / non-JLPT words (proper nouns, concepts): underline only by default
+        // Non-HSK / non-JLPT words (proper nouns, concepts): underline only
         underlineColor = theme.levels.other.bar;
         underlineWidth = 1.8;
       }

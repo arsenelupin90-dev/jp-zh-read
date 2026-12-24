@@ -176,10 +176,18 @@ export function ReaderControlsBar({
   );
 }
 
+export interface QuickNavOption {
+  id: string;
+  label: string;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  onPress: () => void;
+}
+
 interface TTSPlayerBarProps {
   theme: ThemeColors;
   playerState: TTSPlayerState;
   fontSize?: number;
+  quickNavOptions?: QuickNavOption[];
   onPlayPause: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -192,6 +200,7 @@ export function TTSPlayerBar({
   theme,
   playerState,
   fontSize = 20,
+  quickNavOptions,
   onPlayPause,
   onPrev,
   onNext,
@@ -202,8 +211,10 @@ export function TTSPlayerBar({
   const { isPlaying, currentIndex, totalSentences, rate } = playerState;
   const hasSentences = totalSentences > 0;
   const [pickerTab, setPickerTab] = useState<'speed' | 'font' | null>(null);
+  const [navMenuVisible, setNavMenuVisible] = useState(false);
 
   const formattedRate = Number.isInteger(rate) ? `${rate}x` : `${Number(rate.toFixed(2))}x`;
+  const hasQuickNav = Boolean(quickNavOptions && quickNavOptions.length > 0);
 
   return (
     <>
@@ -217,8 +228,16 @@ export function TTSPlayerBar({
         ]}
       >
         <View style={styles.playerMainRow}>
-          {/* Left: Sentence counter */}
-          <View style={styles.playerLeft}>
+          {/* Left: Sentence counter (long-press opens Quick Nav menu) */}
+          <TouchableOpacity
+            activeOpacity={hasQuickNav ? 0.65 : 1}
+            disabled={!hasQuickNav}
+            delayLongPress={320}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onLongPress={() => setNavMenuVisible(true)}
+            style={styles.playerLeft}
+            accessibilityLabel="Vị trí câu hiện tại, nhấn giữ để mở menu điều hướng nhanh"
+          >
             <Ionicons name="headset-outline" size={14} color={theme.primary} />
             <Text
               numberOfLines={1}
@@ -226,7 +245,7 @@ export function TTSPlayerBar({
             >
               {hasSentences ? `${currentIndex + 1}/${totalSentences}` : '—'}
             </Text>
-          </View>
+          </TouchableOpacity>
 
           {/* Middle: Speed + Font Size scroll-up triggers */}
           <View style={styles.midPills}>
@@ -530,6 +549,75 @@ export function TTSPlayerBar({
           </View>
         </View>
       </Modal>
+
+      {/* Quick Navigation Menu (opened by long-pressing sentence counter 1/8) */}
+      <Modal
+        visible={navMenuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNavMenuVisible(false)}
+      >
+        <View style={[styles.pickerBackdrop, { backgroundColor: theme.backdrop }]}>
+          <Pressable
+            style={styles.pickerDismiss}
+            onPress={() => setNavMenuVisible(false)}
+          />
+          <View
+            style={[
+              styles.pickerSheet,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <View style={[styles.pickerHandle, { backgroundColor: theme.border }]} />
+            <View style={styles.pickerHeaderRow}>
+              <Text style={[styles.navMenuTitle, { color: theme.text }]}>
+                Đi tới nhanh
+              </Text>
+              <TouchableOpacity
+                onPress={() => setNavMenuVisible(false)}
+                hitSlop={8}
+                accessibilityLabel="Đóng menu"
+              >
+                <Ionicons name="close" size={22} color={theme.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.pickerList}
+            >
+              {(quickNavOptions ?? []).map((opt) => (
+                <TouchableOpacity
+                  key={opt.id}
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    setNavMenuVisible(false);
+                    opt.onPress();
+                  }}
+                  style={[
+                    styles.pickerOption,
+                    { borderColor: theme.divider },
+                  ]}
+                >
+                  <View style={styles.navOptionLeft}>
+                    <Ionicons name={opt.icon} size={20} color={theme.primary} />
+                    <Text style={[styles.pickerOptionText, { color: theme.text }]}>
+                      {opt.label}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={16}
+                    color={theme.textMuted}
+                  />
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </>
   );
 }
@@ -679,5 +767,14 @@ const styles = StyleSheet.create({
   },
   pickerOptionText: {
     fontSize: 15,
+  },
+  navMenuTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  navOptionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
   },
 });

@@ -1,18 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  LayoutChangeEvent,
-  Modal,
+  BackHandler,
   NativeScrollEvent,
   NativeSyntheticEvent,
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type {
   Deck,
@@ -23,6 +23,10 @@ import type {
   WordStatus,
 } from '../../core';
 import { speakWord } from '../../core';
+import {
+  createFullScreenSwipeController,
+  SwipeControllerConfig,
+} from '../gestures/swipeGesture';
 import {
   getLevelBadgeColors,
   radius,
@@ -79,17 +83,19 @@ export const WordPopupModal = React.memo(function WordPopupModal({
   onPrevWord,
   onNextWord,
 }: WordPopupModalProps) {
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [showDeckPicker, setShowDeckPicker] = useState(false);
   const [addingDeckId, setAddingDeckId] = useState<string | null>(null);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
   const [existingDeckIds, setExistingDeckIds] = useState<Record<string, boolean>>({});
   const [speaking, setSpeaking] = useState(false);
 
-  // Full-screen PanResponder captures swipes anywhere BEFORE ScrollView/TouchableOpacity can steal them
+  // Full-screen swipe tracking (works across Text, Views, and ScrollView)
   const scrollOffsetRef = useRef(0);
+  const touchStartScrollYRef = useRef(0);
   const chromeTouchRef = useRef(false);
   const backdropTouchRef = useRef(false);
-  const gestureHandledRef = useRef(false);
 
   const effectiveVocabId =
     context?.vocabId ??
@@ -104,9 +110,19 @@ export const WordPopupModal = React.memo(function WordPopupModal({
     setAddedFeedback(null);
     setExistingDeckIds({});
     scrollOffsetRef.current = 0;
+    touchStartScrollYRef.current = 0;
     chromeTouchRef.current = false;
     backdropTouchRef.current = false;
   }, [visible, effectiveVocabId]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
 
   const handleChromeTouchStart = () => {
     chromeTouchRef.current = true;
@@ -137,101 +153,66 @@ export const WordPopupModal = React.memo(function WordPopupModal({
     }
   };
 
-  const latestRef = useRef({
-    showDeckPicker,
-    canPrevWord,
-    canNextWord,
-    onPrevWord,
-    onNextWord,
-    onClose,
-    defaultDeckId,
-    decks,
-    context,
-    handlePickDeck,
+  const swipeConfigRef = useRef<SwipeControllerConfig>({
+    onSwipe: () => undefined,
   });
-  latestRef.current = {
-    showDeckPicker,
-    canPrevWord,
-    canNextWord,
-    onPrevWord,
-    onNextWord,
-    onClose,
-    defaultDeckId,
-    decks,
-    context,
-    handlePickDeck,
+  swipeConfigRef.current = {
+    enabled: visible && Boolean(context),
+    hThreshold: 34,
+    vThreshold: 38,
+    dominanceRatio: 1.1,
+    onTouchStart: () => {
+      touchStartScrollYRef.current = scrollOffsetRef.current;
+    },
+    onGestureEnd: () => {
+      chromeTouchRef.current = false;
+      backdropTouchRef.current = false;
+    },
+    shouldCapture: (dx, dy) => {
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
+      if (!showDeckPicker) {
+        // Zero restrictions: full screen, all 4 directions anywhere
+        return absDx > 12 || absDy > 12;
+      }
+      // When deck picker list is open, keep vertical scroll usable unless starting on backdrop/chrome/top
+      if (absDx > 14 && absDx > absDy * 1.15) return true;
+      if (
+        dy > 16 &&
+        absDy > absDx * 1.15 &&
+        (backdropTouchRef.current ||
+          chromeTouchRef.current ||
+          touchStartScrollYRef.current <= 12)
+      ) {
+        return true;
+      }
+      return false;
+    },
+    onSwipe: (direction) => {
+      if (direction === 'left') {
+        if (canPrevWord !== false) onPrevWord?.();
+      } else if (direction === 'right') {
+        if (canNextWord !== false) onNextWord?.();
+      } else if (direction === 'up') {
+        if (!showDeckPicker) {
+          const autoDeck =
+            defaultDeckId && defaultDeckId !== 'ask'
+              ? decks.find((d) => d.id === defaultDeckId) ?? null
+              : null;
+          if (autoDeck && context) {
+            void handlePickDeck(autoDeck);
+          } else {
+            setShowDeckPicker(true);
+          }
+        }
+      } else if (direction === 'down') {
+        onClose();
+      }
+    },
   };
 
-  const finishGesture = useRef((dx: number, dy: number) => {
-    if (gestureHandledRef.current) return;
-    gestureHandledRef.current = true;
-
-    const absDx = Math.abs(dx);
-    const absDy = Math.abs(dy);
-    const cur = latestRef.current;
-
-    if (dx <= -36 && absDx > absDy) {
-      if (cur.canPrevWord !== false) cur.onPrevWord?.();
-    } else if (dx >= 36 && absDx > absDy) {
-      if (cur.canNextWord !== false) cur.onNextWord?.();
-    } else if (dy <= -40 && absDy > absDx) {
-      if (!cur.showDeckPicker) {
-        const autoDeck =
-          cur.defaultDeckId && cur.defaultDeckId !== 'ask'
-            ? cur.decks.find((d) => d.id === cur.defaultDeckId) ?? null
-            : null;
-        if (autoDeck && cur.context) {
-          void cur.handlePickDeck(autoDeck);
-        } else {
-          setShowDeckPicker(true);
-        }
-      }
-    } else if (dy >= 40 && absDy > absDx) {
-      cur.onClose();
-    }
-  }).current;
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onStartShouldSetPanResponderCapture: () => false,
-      onMoveShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponderCapture: (_, g) => {
-        const absDx = Math.abs(g.dx);
-        const absDy = Math.abs(g.dy);
-        const cur = latestRef.current;
-        if (!cur.showDeckPicker) {
-          // Zero restrictions: full screen, all 4 directions anywhere
-          return absDx > 12 || absDy > 12;
-        }
-        // When deck picker list is open, keep vertical scroll usable unless starting on backdrop/chrome/top
-        if (absDx > 14 && absDx > absDy * 1.15) return true;
-        if (
-          g.dy > 16 &&
-          absDy > absDx * 1.15 &&
-          (backdropTouchRef.current ||
-            chromeTouchRef.current ||
-            scrollOffsetRef.current <= 8)
-        ) {
-          return true;
-        }
-        return false;
-      },
-      onPanResponderGrant: () => {
-        gestureHandledRef.current = false;
-      },
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderRelease: (_, g) => {
-        chromeTouchRef.current = false;
-        backdropTouchRef.current = false;
-        finishGesture(g.dx, g.dy);
-      },
-      onPanResponderTerminate: (_, g) => {
-        chromeTouchRef.current = false;
-        backdropTouchRef.current = false;
-        finishGesture(g.dx, g.dy);
-      },
-    })
+  const swipeController = useRef(
+    createFullScreenSwipeController(() => swipeConfigRef.current)
   ).current;
 
   useEffect(() => {
@@ -250,7 +231,7 @@ export const WordPopupModal = React.memo(function WordPopupModal({
     };
   }, [visible, showDeckPicker, effectiveVocabId, decks, hasCardInDeck]);
 
-  if (!context) return null;
+  if (!visible || !context) return null;
 
   const vocab = context.vocab;
   const token = context.token;
@@ -281,31 +262,37 @@ export const WordPopupModal = React.memo(function WordPopupModal({
     simplified !== traditional;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
+    <View
+      {...swipeController.panResponder.panHandlers}
+      {...swipeController.touchHandlers}
+      style={[styles.overlay, { backgroundColor: theme.backdrop }]}
     >
       <View
-        {...panResponder.panHandlers}
-        style={[styles.backdrop, { backgroundColor: theme.backdrop }]}
+        style={styles.dismissArea}
+        onTouchStart={handleBackdropTouchStart}
       >
         <Pressable
-          style={styles.dismissArea}
+          style={StyleSheet.absoluteFill}
           onPressIn={handleBackdropTouchStart}
-          onPress={onClose}
+          onPress={() => {
+            if (!swipeController.wasSwipeHandled()) {
+              onClose();
+            }
+          }}
         />
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.surfaceElevated,
-              borderColor: theme.border,
-            },
-          ]}
-        >
-          <View onTouchStart={handleChromeTouchStart}>
+      </View>
+      <View
+        style={[
+          styles.sheet,
+          {
+            backgroundColor: theme.surfaceElevated,
+            borderColor: theme.border,
+            maxHeight: Math.round(windowHeight * 0.82),
+            paddingBottom: Math.max(spacing.lg, insets.bottom + spacing.xs),
+          },
+        ]}
+      >
+        <View onTouchStart={handleChromeTouchStart} style={styles.chromeArea}>
             <View style={[styles.handle, { backgroundColor: theme.border }]} />
 
             {/* Compact navigation + 4-way swipe hint */}
@@ -366,6 +353,7 @@ export const WordPopupModal = React.memo(function WordPopupModal({
           </View>
 
           <ScrollView
+            style={styles.scrollView}
             scrollEnabled={showDeckPicker}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
@@ -672,25 +660,33 @@ export const WordPopupModal = React.memo(function WordPopupModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
   );
 });
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 1000,
+    elevation: 24,
     justifyContent: 'flex-end',
   },
   dismissArea: {
     flex: 1,
   },
   sheet: {
-    maxHeight: '84%',
+    flexDirection: 'column',
+    overflow: 'hidden',
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.xxl,
+  },
+  chromeArea: {
+    flexShrink: 0,
+  },
+  scrollView: {
+    flexShrink: 1,
+    flexGrow: 0,
   },
   handle: {
     width: 40,

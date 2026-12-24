@@ -398,6 +398,7 @@ export default function VocabScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    position: 'relative',
   },
   filterBar: {
     borderBottomWidth: StyleSheet.hairlineWidth,

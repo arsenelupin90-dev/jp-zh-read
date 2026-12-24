@@ -3,7 +3,6 @@ import {
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
-  PanResponder,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,6 +19,10 @@ import type {
   StudySwipeConfig,
 } from '../../core';
 import { speakWord } from '../../core';
+import {
+  createFullScreenSwipeController,
+  SwipeControllerConfig,
+} from '../gestures/swipeGesture';
 import {
   getLevelBadgeColors,
   getScriptLabel,
@@ -92,11 +95,11 @@ export function FlashcardView({
 }: FlashcardViewProps) {
   const [showReadingHint, setShowReadingHint] = useState(showHintDefault);
 
-  // Scroll tracking for full-container PanResponder 4-way swipe gestures
+  // Scroll tracking for full-container 4-way swipe gestures
   const scrollOffsetRef = useRef(0);
+  const touchStartScrollYRef = useRef(0);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
-  const gestureHandledRef = useRef(false);
 
   // Auto-play front audio once when card appears
   useEffect(() => {
@@ -203,98 +206,66 @@ export function FlashcardView({
     }
   };
 
-  const latestRef = useRef({
-    swipeConfig,
-    revealed,
-    executeSwipeAction,
+  const swipeConfigRef = useRef<SwipeControllerConfig>({
+    onSwipe: () => undefined,
   });
-  latestRef.current = {
-    swipeConfig,
-    revealed,
-    executeSwipeAction,
+  swipeConfigRef.current = {
+    enabled: Boolean(swipeConfig?.enabled),
+    hThreshold: 38,
+    vThreshold: 42,
+    dominanceRatio: 1.1,
+    onTouchStart: () => {
+      touchStartScrollYRef.current = scrollOffsetRef.current;
+    },
+    shouldCapture: (dx, dy) => {
+      if (!swipeConfig?.enabled) return false;
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
+
+      // Always capture horizontal swipes anywhere on the study screen
+      if (absDx > 14 && absDx > absDy * 1.15) return true;
+
+      const overflows =
+        contentHeightRef.current > viewportHeightRef.current + 12;
+      if (!overflows) {
+        return absDy > 14 && absDy > absDx * 1.15;
+      }
+      const startScrollY = touchStartScrollYRef.current;
+      if (dy > 14 && absDy > absDx * 1.15 && startScrollY <= 16) {
+        return true;
+      }
+      const canScrollDown =
+        startScrollY <
+        contentHeightRef.current - viewportHeightRef.current - 12;
+      if (dy < -14 && absDy > absDx * 1.15 && !canScrollDown) {
+        return true;
+      }
+      return false;
+    },
+    onSwipe: (direction) => {
+      if (!swipeConfig?.enabled) return;
+      const action =
+        direction === 'left'
+          ? revealed
+            ? swipeConfig.backLeft
+            : swipeConfig.frontLeft
+          : direction === 'right'
+            ? revealed
+              ? swipeConfig.backRight
+              : swipeConfig.frontRight
+            : direction === 'down'
+              ? revealed
+                ? swipeConfig.backDown
+                : swipeConfig.frontDown
+              : revealed
+                ? swipeConfig.backUp
+                : swipeConfig.frontUp;
+      executeSwipeAction(action);
+    },
   };
 
-  const finishGesture = useRef((dx: number, dy: number) => {
-    if (gestureHandledRef.current) return;
-    gestureHandledRef.current = true;
-
-    const cur = latestRef.current;
-    if (!cur.swipeConfig?.enabled) return;
-
-    const absDx = Math.abs(dx);
-    const absDy = Math.abs(dy);
-
-    if (absDx >= 38 && absDx > absDy) {
-      const action =
-        dx < 0
-          ? cur.revealed
-            ? cur.swipeConfig.backLeft
-            : cur.swipeConfig.frontLeft
-          : cur.revealed
-            ? cur.swipeConfig.backRight
-            : cur.swipeConfig.frontRight;
-      cur.executeSwipeAction(action);
-      return;
-    }
-
-    if (absDy >= 42 && absDy > absDx) {
-      const action =
-        dy > 0
-          ? cur.revealed
-            ? cur.swipeConfig.backDown
-            : cur.swipeConfig.frontDown
-          : cur.revealed
-            ? cur.swipeConfig.backUp
-            : cur.swipeConfig.frontUp;
-      cur.executeSwipeAction(action);
-    }
-  }).current;
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onStartShouldSetPanResponderCapture: () => false,
-      onMoveShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponderCapture: (_, g) => {
-        const cur = latestRef.current;
-        if (!cur.swipeConfig?.enabled) return false;
-        const absDx = Math.abs(g.dx);
-        const absDy = Math.abs(g.dy);
-
-        // Always capture horizontal swipes anywhere on the study screen
-        if (absDx > 14 && absDx > absDy * 1.15) return true;
-
-        const overflows =
-          contentHeightRef.current > viewportHeightRef.current + 12;
-        if (!overflows) {
-          return absDy > 14 && absDy > absDx * 1.15;
-        }
-        if (
-          g.dy > 14 &&
-          absDy > absDx * 1.15 &&
-          scrollOffsetRef.current <= 16
-        ) {
-          return true;
-        }
-        const canScrollDown =
-          scrollOffsetRef.current <
-          contentHeightRef.current - viewportHeightRef.current - 12;
-        if (g.dy < -14 && absDy > absDx * 1.15 && !canScrollDown) {
-          return true;
-        }
-        return false;
-      },
-      onPanResponderGrant: () => {
-        gestureHandledRef.current = false;
-      },
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderRelease: (_, g) => {
-        finishGesture(g.dx, g.dy);
-      },
-      onPanResponderTerminate: (_, g) => {
-        finishGesture(g.dx, g.dy);
-      },
-    })
+  const swipeController = useRef(
+    createFullScreenSwipeController(() => swipeConfigRef.current)
   ).current;
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -312,7 +283,11 @@ export function FlashcardView({
   const swipeHintText = buildSwipeHint(swipeConfig, revealed);
 
   return (
-    <View {...panResponder.panHandlers} style={styles.root}>
+    <View
+      {...swipeController.panResponder.panHandlers}
+      {...swipeController.touchHandlers}
+      style={styles.root}
+    >
       {/* Progress & Anki queue counters */}
       <View style={styles.statsHeader}>
         <View style={styles.counterGroup}>

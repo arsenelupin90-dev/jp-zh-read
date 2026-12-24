@@ -37,7 +37,10 @@ import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { LevelDistributionBar } from '../../src/ui/components/LevelDistributionBar';
 import { RubyToken } from '../../src/ui/components/RubyToken';
-import { TTSPlayerBar } from '../../src/ui/components/ReaderControlsBar';
+import {
+  QuickNavOption,
+  TTSPlayerBar,
+} from '../../src/ui/components/ReaderControlsBar';
 import {
   SentenceAnalysisModal,
   SentenceAnalysisTarget,
@@ -162,15 +165,7 @@ const ParagraphCard = React.memo(function ParagraphCard({
   onLongPressSentence,
 }: ParagraphCardProps) {
   return (
-    <View
-      style={[
-        styles.paragraphCard,
-        {
-          backgroundColor: theme.readerSurface,
-          borderColor: theme.borderSubtle,
-        },
-      ]}
-    >
+    <View style={styles.paragraphCard}>
       <View style={styles.sentencesCol}>
         {paragraph.sentences.map((sent, sIdx) => {
           const gIdx = paraFirstSentenceIndex + sIdx;
@@ -227,6 +222,7 @@ interface IsolatedTTSBarProps {
   player: SentenceTTSPlayer;
   initialRate: number;
   fontSize: number;
+  quickNavOptions: QuickNavOption[];
   onSelectFontSize: (size: number) => void;
   subscribe: (listener: (state: TTSPlayerState) => void) => () => void;
   onStopComplete: () => void;
@@ -238,6 +234,7 @@ const IsolatedTTSBar = React.memo(function IsolatedTTSBar({
   player,
   initialRate,
   fontSize,
+  quickNavOptions,
   onSelectFontSize,
   subscribe,
   onStopComplete,
@@ -278,6 +275,7 @@ const IsolatedTTSBar = React.memo(function IsolatedTTSBar({
       theme={theme}
       playerState={ttsState}
       fontSize={fontSize}
+      quickNavOptions={quickNavOptions}
       onPlayPause={handlePlayPause}
       onPrev={handlePrev}
       onNext={handleNext}
@@ -1216,6 +1214,61 @@ export default function ArticleReaderScreen() {
   }, [repo, article, bumpDataVersion]);
 
   const isBookChapter = Boolean(article?.book_id);
+  const currentBookId = article?.book_id ?? null;
+
+  const quickNavOptions = useMemo<QuickNavOption[]>(() => {
+    const items: QuickNavOption[] = [
+      {
+        id: 'back',
+        label: 'Quay lại trang trước',
+        icon: 'arrow-back-outline',
+        onPress: () => router.back(),
+      },
+    ];
+    if (currentBookId) {
+      items.push({
+        id: 'toc',
+        label: 'Mục lục sách',
+        icon: 'list-outline',
+        onPress: () =>
+          router.push(`/book/${currentBookId}` as Parameters<typeof router.push>[0]),
+      });
+    }
+    items.push(
+      {
+        id: 'news',
+        label: 'Đọc báo (Trang chủ)',
+        icon: 'newspaper-outline',
+        onPress: () => router.navigate('/(tabs)'),
+      },
+      {
+        id: 'books',
+        label: 'Đọc sách',
+        icon: 'library-outline',
+        onPress: () =>
+          router.navigate('/(tabs)/books' as Parameters<typeof router.navigate>[0]),
+      },
+      {
+        id: 'decks',
+        label: 'Flashcards',
+        icon: 'layers-outline',
+        onPress: () => router.navigate('/(tabs)/decks'),
+      },
+      {
+        id: 'vocab',
+        label: 'Từ vựng',
+        icon: 'book-outline',
+        onPress: () => router.navigate('/(tabs)/vocab'),
+      },
+      {
+        id: 'settings',
+        label: 'Cài đặt',
+        icon: 'settings-outline',
+        onPress: () => router.navigate('/(tabs)/settings'),
+      }
+    );
+    return items;
+  }, [currentBookId, router]);
   const headerScreenTitle = isBookChapter
     ? bookInfo?.title || article?.source_name || 'Đọc sách'
     : article?.source_name || 'Đọc báo';
@@ -1618,6 +1671,7 @@ export default function ArticleReaderScreen() {
         player={playerRef.current}
         initialRate={settings.defaultTtsRate}
         fontSize={currentFontSize}
+        quickNavOptions={quickNavOptions}
         onSelectFontSize={handleSelectFontSize}
         subscribe={subscribeTts}
         onStopComplete={handleStopComplete}
@@ -1675,6 +1729,7 @@ export default function ArticleReaderScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    position: 'relative',
   },
   centered: {
     flex: 1,
