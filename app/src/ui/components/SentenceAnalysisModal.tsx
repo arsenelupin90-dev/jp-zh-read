@@ -81,6 +81,7 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [speaking, setSpeaking] = useState(false);
+  const [overflows, setOverflows] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
   const scrollOffsetRef = useRef(0);
   const touchStartScrollYRef = useRef(0);
@@ -89,9 +90,15 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
   const chromeTouchRef = useRef(false);
   const backdropTouchRef = useRef(false);
 
+  const updateOverflowState = () => {
+    const next = contentHeightRef.current > viewportHeightRef.current + 12;
+    setOverflows((prev) => (prev === next ? prev : next));
+  };
+
   useEffect(() => {
     if (!visible) {
       setSpeaking(false);
+      setOverflows(false);
       scrollOffsetRef.current = 0;
       touchStartScrollYRef.current = 0;
       viewportHeightRef.current = 0;
@@ -136,10 +143,12 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
 
   const handleScrollLayout = (e: LayoutChangeEvent) => {
     viewportHeightRef.current = e.nativeEvent.layout.height;
+    updateOverflowState();
   };
 
   const handleContentSizeChange = (_w: number, h: number) => {
     contentHeightRef.current = h;
+    updateOverflowState();
   };
 
   const handlePressAi = () => {
@@ -171,9 +180,14 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
   });
   swipeConfigRef.current = {
     enabled: visible && Boolean(target),
-    hThreshold: 34,
-    vThreshold: 38,
-    dominanceRatio: 1.1,
+    thresholds: {
+      hThreshold: 34,
+      downThreshold: 48,
+      upThreshold: 72,
+      dominanceRatio: 1.25,
+      vDominanceRatio: 1.75,
+      maxCrossAxisForVertical: 46,
+    },
     onTouchStart: () => {
       touchStartScrollYRef.current = scrollOffsetRef.current;
     },
@@ -185,26 +199,41 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
       const absDx = Math.abs(dx);
       const absDy = Math.abs(dy);
 
-      // Always capture horizontal swipes anywhere on screen
-      if (absDx > 12 && absDx > absDy * 1.1) return true;
+      // Horizontal: capture below Android 8dp touch slop anywhere on screen
+      if (absDx > 6 && absDx > absDy * 1.15) return true;
 
-      const overflows =
+      const isOverflows =
         contentHeightRef.current > viewportHeightRef.current + 12;
-      if (!overflows || backdropTouchRef.current || chromeTouchRef.current) {
-        return absDy > 14 && absDy > absDx * 1.1;
-      }
-
       const startScrollY = touchStartScrollYRef.current;
-      // Scrollable content: down near top closes; up triggers AI if offline or near bottom
-      if (dy > 14 && absDy > absDx * 1.1 && startScrollY <= 24) {
+
+      // Swipe-down: close when non-scrollable, on chrome/backdrop, or near top
+      if (
+        dy > 6 &&
+        absDy > absDx * 1.25 &&
+        (!isOverflows ||
+          backdropTouchRef.current ||
+          chromeTouchRef.current ||
+          startScrollY <= 32)
+      ) {
         return true;
       }
+
+      // Swipe-up (for AI): strict deliberate vertical swipe only
       const canScrollDown =
         startScrollY <
         contentHeightRef.current - viewportHeightRef.current - 12;
-      if (dy < -14 && absDy > absDx * 1.1 && (!isAi || !canScrollDown)) {
+      if (
+        dy < -10 &&
+        absDy > absDx * 1.5 &&
+        absDx <= 40 &&
+        (!isOverflows ||
+          backdropTouchRef.current ||
+          chromeTouchRef.current ||
+          !canScrollDown)
+      ) {
         return true;
       }
+
       return false;
     },
     onSwipe: (direction) => {
@@ -231,6 +260,10 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
   const swipeController = useRef(
     createFullScreenSwipeController(() => swipeConfigRef.current)
   ).current;
+
+  useEffect(() => {
+    swipeController.reset();
+  }, [visible, currentSentenceKey, swipeController]);
 
   if (!visible || !target) return null;
   const readingFull = analysis?.reading_full?.trim() ?? '';
@@ -341,7 +374,11 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
                   Phân tích câu
                 </Text>
                 <Badge
-                  label={`Câu ${target.sentenceNumber}`}
+                  label={
+                    target.sentenceNumber === 0
+                      ? 'Tiêu đề'
+                      : `Câu ${target.sentenceNumber}`
+                  }
                   bg={theme.surfaceAlt}
                   fg={theme.textSecondary}
                 />
@@ -366,6 +403,7 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
           <ScrollView
             ref={scrollViewRef}
             style={styles.scrollView}
+            scrollEnabled={overflows}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
             scrollEventThrottle={16}

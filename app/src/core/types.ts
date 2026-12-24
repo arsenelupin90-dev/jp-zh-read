@@ -110,6 +110,8 @@ export interface Article {
   title_vi: string;
   level_summary: LevelSummary;
   paragraphs: Paragraph[];
+  /** Cached paragraph count for summary queries that omit paragraphs_json */
+  paragraph_count?: number;
   /** Local-only offline reading progress flags */
   is_read?: boolean;
   read_at?: number | null;

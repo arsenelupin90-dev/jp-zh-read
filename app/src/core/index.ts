@@ -86,6 +86,7 @@ export {
   analyzeSentenceWithGemini,
   type GeminiAnalyzeParams,
 } from './analysis/sentenceAnalysisService';
+export { buildTitleSentence } from './analysis/titleTokenizer';
 
 // TTS Service
 export {

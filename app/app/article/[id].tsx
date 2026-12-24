@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   AppState,
   FlatList,
   ListRenderItemInfo,
@@ -21,6 +22,7 @@ import {
   Article,
   BookWithProgress,
   buildOfflineSentenceAnalysis,
+  buildTitleSentence,
   Deck,
   HighlightMode,
   makeSentenceAnalysisKey,
@@ -32,6 +34,14 @@ import {
   TTSPlayerState,
   VocabEntry,
 } from '../../src/core';
+import {
+  beginDrag,
+  createScrollHeaderState,
+  endDrag,
+  freezeLayout,
+  ScrollHeaderState,
+  stepScrollHeader,
+} from '../../src/ui/gestures/scrollHeader';
 import { useApp } from '../../src/ui/context/AppContext';
 import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
@@ -58,6 +68,8 @@ import {
 } from '../../src/ui/theme';
 
 const DEFAULT_FONT_SIZE = 20;
+const HEADER_BAR_HEIGHT = 56;
+const TITLE_ANALYSIS_INDEX = -2;
 
 interface FlattenedSentence {
   globalIndex: number;
@@ -83,11 +95,40 @@ const ParaSeparator = () => <View style={styles.paraGap} />;
 function findAdjacentInteractiveToken(
   paragraphs: Paragraph[],
   pos: SelectedTokenPos,
-  delta: -1 | 1
+  delta: -1 | 1,
+  titleSentence?: Sentence | null
 ): { token: Token; sentence: Sentence; pos: SelectedTokenPos } | null {
   let pIdx = pos.paraListIdx;
   let sIdx = pos.sentIdx;
   let tIdx = pos.tokIdx + delta;
+
+  // Currently inside the interactive title row (paraListIdx === -1)
+  if (pIdx === -1) {
+    if (titleSentence) {
+      const toks = titleSentence.tokens;
+      while (tIdx >= 0 && tIdx < toks.length) {
+        const tok = toks[tIdx];
+        if (!tok.p && tok.s.trim()) {
+          return {
+            token: tok,
+            sentence: titleSentence,
+            pos: {
+              paraListIdx: -1,
+              sentIdx: 0,
+              tokIdx: tIdx,
+              tokenKey: `title:${tIdx}`,
+            },
+          };
+        }
+        tIdx += delta;
+      }
+    }
+    if (delta < 0) return null;
+    // Cross forward from end of title into first interactive word of body
+    pIdx = 0;
+    sIdx = 0;
+    tIdx = 0;
+  }
 
   while (pIdx >= 0 && pIdx < paragraphs.length) {
     const para = paragraphs[pIdx];
@@ -125,6 +166,27 @@ function findAdjacentInteractiveToken(
       }
     }
   }
+
+  // Cross backward from start of body into last interactive word of title
+  if (delta < 0 && titleSentence) {
+    const toks = titleSentence.tokens;
+    for (let i = toks.length - 1; i >= 0; i--) {
+      const tok = toks[i];
+      if (!tok.p && tok.s.trim()) {
+        return {
+          token: tok,
+          sentence: titleSentence,
+          pos: {
+            paraListIdx: -1,
+            sentIdx: 0,
+            tokIdx: i,
+            tokenKey: `title:${i}`,
+          },
+        };
+      }
+    }
+  }
+
   return null;
 }
 
@@ -318,14 +380,30 @@ export default function ArticleReaderScreen() {
     settings.highlightMode === 'off' ? 'off' : 'level';
   const currentFontSize = settings.readerFontSize || DEFAULT_FONT_SIZE;
 
-  // Auto-hide top header on scroll down
+  // Auto-hide floating overlay header on user drag (no FlatList layout shift)
   const [headerVisible, setHeaderVisible] = useState(true);
-  const headerVisibleRef = useRef(true);
-  const lastScrollYRef = useRef(0);
-  const scrollDeltaAccumRef = useRef(0);
+  const scrollHeaderStateRef = useRef<ScrollHeaderState>(
+    createScrollHeaderState(true, 0)
+  );
+  const headerTranslateY = useRef(new Animated.Value(0)).current;
+  const headerAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+  const overlayHeaderHeight = HEADER_BAR_HEIGHT + insets.top;
 
-  // Title manual translation toggle (news only, collapsed by default)
-  const [titleTransOpen, setTitleTransOpen] = useState(false);
+  const animateHeaderVisibility = useCallback(
+    (visible: boolean) => {
+      headerAnimRef.current?.stop();
+      headerAnimRef.current = Animated.timing(headerTranslateY, {
+        toValue: visible ? 0 : -(HEADER_BAR_HEIGHT + insets.top + 8),
+        duration: 180,
+        useNativeDriver: true,
+      });
+      headerAnimRef.current.start();
+    },
+    [headerTranslateY, insets.top]
+  );
+
+  // In-memory chapter vocab version to hydrate title highlights once vocab cache finishes loading
+  const [vocabCacheVersion, setVocabCacheVersion] = useState(0);
 
   // Virtualized FlatList ref & silent book progress tracking / restore refs
   const listRef = useRef<FlatList<ReaderListItem>>(null);
@@ -445,19 +523,39 @@ export default function ArticleReaderScreen() {
     return flattened[activeSentenceIdx]?.paragraphListIndex ?? -1;
   }, [activeSentenceIdx, flattened]);
 
+  const titleSentence = useMemo<Sentence | null>(
+    () =>
+      article
+        ? buildTitleSentence(article, vocabCacheRef.current)
+        : null,
+    [article, vocabCacheVersion]
+  );
+  const titleSentenceRef = useRef<Sentence | null>(null);
+  titleSentenceRef.current = titleSentence;
+
   const canPrevWord = useMemo(() => {
     if (!article || !selectedPos) return false;
     return Boolean(
-      findAdjacentInteractiveToken(article.paragraphs, selectedPos, -1)
+      findAdjacentInteractiveToken(
+        article.paragraphs,
+        selectedPos,
+        -1,
+        titleSentence
+      )
     );
-  }, [article, selectedPos]);
+  }, [article, selectedPos, titleSentence]);
 
   const canNextWord = useMemo(() => {
     if (!article || !selectedPos) return false;
     return Boolean(
-      findAdjacentInteractiveToken(article.paragraphs, selectedPos, 1)
+      findAdjacentInteractiveToken(
+        article.paragraphs,
+        selectedPos,
+        1,
+        titleSentence
+      )
     );
-  }, [article, selectedPos]);
+  }, [article, selectedPos, titleSentence]);
 
   const currentChapterPos = useMemo(() => {
     if (!article?.book_id || bookChapters.length === 0) return -1;
@@ -510,11 +608,15 @@ export default function ArticleReaderScreen() {
     let active = true;
     clearRestoreTimers();
     vocabCacheRef.current.clear();
-    setTitleTransOpen(false);
+    setVocabCacheVersion(0);
+    scrollHeaderStateRef.current = freezeLayout(
+      createScrollHeaderState(true, 0),
+      Date.now(),
+      650
+    );
     setHeaderVisible(true);
-    headerVisibleRef.current = true;
-    lastScrollYRef.current = 0;
-    scrollDeltaAccumRef.current = 0;
+    headerAnimRef.current?.stop();
+    headerTranslateY.setValue(0);
     setPopupCtx(null);
     setSelectedPos(null);
     setAnalysisTarget(null);
@@ -566,6 +668,11 @@ export default function ArticleReaderScreen() {
             lastSavedParaRef.current = clampedTarget;
             latestVisibleParaRef.current = clampedTarget;
             lastSaveTimeRef.current = Date.now();
+            scrollHeaderStateRef.current = freezeLayout(
+              scrollHeaderStateRef.current,
+              Date.now(),
+              650
+            );
           } else {
             restoreTargetRef.current = null;
             isRestoringRef.current = false;
@@ -609,6 +716,7 @@ export default function ArticleReaderScreen() {
                 for (const [k, v] of Object.entries(map)) {
                   cache.set(k, v);
                 }
+                setVocabCacheVersion((v) => v + 1);
               })
               .catch(() => {
                 // Non-fatal; individual tap falls back to getVocabById
@@ -680,6 +788,11 @@ export default function ArticleReaderScreen() {
       return;
     }
     const targetIdx = restoreTargetRef.current;
+    scrollHeaderStateRef.current = freezeLayout(
+      scrollHeaderStateRef.current,
+      Date.now(),
+      650
+    );
     const raf = requestAnimationFrame(() => {
       if (!isRestoringRef.current || restoreTargetRef.current === null) return;
       try {
@@ -701,6 +814,11 @@ export default function ArticleReaderScreen() {
         isRestoringRef.current = false;
         restoreTargetRef.current = null;
         latestVisibleParaRef.current = targetIdx;
+        scrollHeaderStateRef.current = freezeLayout(
+          scrollHeaderStateRef.current,
+          Date.now(),
+          450
+        );
         const firstSentIdx = paraFirstSentenceMapRef.current.get(targetIdx);
         if (firstSentIdx !== undefined && !ttsIsPlayingRef.current) {
           playerRef.current?.syncVisibleIndex(firstSentIdx);
@@ -732,6 +850,7 @@ export default function ArticleReaderScreen() {
     const player = playerRef.current;
     return () => {
       clearRestoreTimers();
+      headerAnimRef.current?.stop();
       player?.stop();
       const currentArticle = articleRef.current;
       const currentRepo = repoRef.current;
@@ -783,6 +902,11 @@ export default function ArticleReaderScreen() {
           clearTimeout(restoreDoneTimerRef.current);
           restoreDoneTimerRef.current = null;
         }
+        scrollHeaderStateRef.current = freezeLayout(
+          scrollHeaderStateRef.current,
+          Date.now(),
+          650
+        );
         const offset = Math.max(0, info.averageItemLength * targetIdx);
         listRef.current?.scrollToOffset({ offset, animated: false });
 
@@ -790,6 +914,11 @@ export default function ArticleReaderScreen() {
           isRestoringRef.current = false;
           restoreTargetRef.current = null;
           latestVisibleParaRef.current = targetIdx;
+          scrollHeaderStateRef.current = freezeLayout(
+            scrollHeaderStateRef.current,
+            Date.now(),
+            450
+          );
           return;
         }
 
@@ -801,6 +930,11 @@ export default function ArticleReaderScreen() {
           if (!isRestoringRef.current || restoreTargetRef.current !== targetIdx) {
             return;
           }
+          scrollHeaderStateRef.current = freezeLayout(
+            scrollHeaderStateRef.current,
+            Date.now(),
+            650
+          );
           try {
             listRef.current?.scrollToIndex({
               index: targetIdx,
@@ -817,6 +951,11 @@ export default function ArticleReaderScreen() {
             isRestoringRef.current = false;
             restoreTargetRef.current = null;
             latestVisibleParaRef.current = targetIdx;
+            scrollHeaderStateRef.current = freezeLayout(
+              scrollHeaderStateRef.current,
+              Date.now(),
+              450
+            );
             const firstSentIdx = paraFirstSentenceMapRef.current.get(targetIdx);
             if (firstSentIdx !== undefined && !ttsIsPlayingRef.current) {
               playerRef.current?.syncVisibleIndex(firstSentIdx);
@@ -849,9 +988,14 @@ export default function ArticleReaderScreen() {
       isRestoringRef.current = false;
       restoreTargetRef.current = null;
     }
+    scrollHeaderStateRef.current = beginDrag(
+      scrollHeaderStateRef.current,
+      Date.now()
+    );
   }, [clearRestoreTimers]);
 
   const handleScrollSettled = useCallback(() => {
+    scrollHeaderStateRef.current = endDrag(scrollHeaderStateRef.current);
     if (!isRestoringRef.current && latestVisibleParaRef.current >= 0) {
       persistBookProgress(latestVisibleParaRef.current, false);
     }
@@ -859,44 +1003,27 @@ export default function ArticleReaderScreen() {
 
   const handleListScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const y = e.nativeEvent.contentOffset.y;
-      const dy = y - lastScrollYRef.current;
-      lastScrollYRef.current = y;
-
-      if (y <= 24) {
-        scrollDeltaAccumRef.current = 0;
-        if (!headerVisibleRef.current) {
-          headerVisibleRef.current = true;
-          setHeaderVisible(true);
-        }
-        return;
-      }
-
-      if ((dy > 0 && scrollDeltaAccumRef.current < 0) || (dy < 0 && scrollDeltaAccumRef.current > 0)) {
-        scrollDeltaAccumRef.current = dy;
-      } else {
-        scrollDeltaAccumRef.current += dy;
-      }
-
-      if (dy > 0 && scrollDeltaAccumRef.current > 30 && y > 56) {
-        if (headerVisibleRef.current) {
-          headerVisibleRef.current = false;
-          setHeaderVisible(false);
-        }
-        scrollDeltaAccumRef.current = 0;
-      } else if (dy < 0 && scrollDeltaAccumRef.current < -18) {
-        if (!headerVisibleRef.current) {
-          headerVisibleRef.current = true;
-          setHeaderVisible(true);
-        }
-        scrollDeltaAccumRef.current = 0;
+      const prev = scrollHeaderStateRef.current;
+      const next = stepScrollHeader(prev, {
+        y: e.nativeEvent.contentOffset.y,
+        now: Date.now(),
+      });
+      scrollHeaderStateRef.current = next;
+      if (next.visible !== prev.visible) {
+        setHeaderVisible(next.visible);
+        animateHeaderVisibility(next.visible);
       }
     },
-    []
+    [animateHeaderVisibility]
   );
 
   const handleSelectFontSize = useCallback(
     (size: number) => {
+      scrollHeaderStateRef.current = freezeLayout(
+        scrollHeaderStateRef.current,
+        Date.now(),
+        650
+      );
       void updateSettings({ readerFontSize: size });
     },
     [updateSettings]
@@ -924,7 +1051,12 @@ export default function ArticleReaderScreen() {
         { kind: 'paragraph' }
       >).listIndex;
 
-      if (isRestoringRef.current) return;
+      if (
+        isRestoringRef.current ||
+        Date.now() < scrollHeaderStateRef.current.freezeUntil
+      ) {
+        return;
+      }
 
       latestVisibleParaRef.current = paraIdx;
 
@@ -1009,10 +1141,10 @@ export default function ArticleReaderScreen() {
       const currentArticle = articleRef.current;
       const currentRepo = repoRef.current;
       if (!currentArticle || !currentRepo) return;
-      const sentenceKey = makeSentenceAnalysisKey(
-        currentArticle.language,
-        sentence.text
-      );
+      const isTitle = globalIdx === TITLE_ANALYSIS_INDEX;
+      const sentenceKey = isTitle
+        ? `${currentArticle.id}:title`
+        : makeSentenceAnalysisKey(currentArticle.language, sentence.text);
 
       analysisIdxRef.current = globalIdx;
       const reqId = ++analysisRequestIdRef.current;
@@ -1020,12 +1152,14 @@ export default function ArticleReaderScreen() {
       setAiError(null);
       setAiLoading(false);
       setAnalysisTarget({
-        sentenceNumber: globalIdx + 1,
+        sentenceNumber: isTitle ? 0 : globalIdx + 1,
         sentenceText: sentence.text,
         sentenceKey,
         language: currentArticle.language,
         script: currentArticle.script,
-        existingTranslationVi: sentence.translation_vi,
+        existingTranslationVi: isTitle
+          ? currentArticle.title_vi || undefined
+          : sentence.translation_vi,
       });
 
       // Immediately show pre-baked or offline analysis so swiping feels 0ms instant
@@ -1141,7 +1275,12 @@ export default function ArticleReaderScreen() {
     const currentArticle = articleRef.current;
     const pos = selectedPosRef.current;
     if (!currentArticle || !pos) return;
-    const adj = findAdjacentInteractiveToken(currentArticle.paragraphs, pos, -1);
+    const adj = findAdjacentInteractiveToken(
+      currentArticle.paragraphs,
+      pos,
+      -1,
+      titleSentenceRef.current
+    );
     if (adj) {
       handleTapToken(
         adj.token,
@@ -1158,7 +1297,12 @@ export default function ArticleReaderScreen() {
     const currentArticle = articleRef.current;
     const pos = selectedPosRef.current;
     if (!currentArticle || !pos) return;
-    const adj = findAdjacentInteractiveToken(currentArticle.paragraphs, pos, 1);
+    const adj = findAdjacentInteractiveToken(
+      currentArticle.paragraphs,
+      pos,
+      1,
+      titleSentenceRef.current
+    );
     if (adj) {
       handleTapToken(
         adj.token,
@@ -1180,16 +1324,27 @@ export default function ArticleReaderScreen() {
     setAiLoading(false);
   }, []);
 
+  const hasInteractiveTitle = Boolean(
+    titleSentence && titleSentence.tokens.length > 0
+  );
   const handlePrevSentence = useCallback(() => {
     const idx = analysisIdxRef.current;
     if (idx > 0 && flattenedRef.current[idx - 1]) {
       void handleLongPressSentence(flattenedRef.current[idx - 1].sentence, idx - 1);
+    } else if (
+      idx === 0 &&
+      titleSentenceRef.current &&
+      titleSentenceRef.current.tokens.length > 0
+    ) {
+      void handleLongPressSentence(titleSentenceRef.current, TITLE_ANALYSIS_INDEX);
     }
   }, [handleLongPressSentence]);
 
   const handleNextSentence = useCallback(() => {
     const idx = analysisIdxRef.current;
-    if (idx >= 0 && idx < flattenedRef.current.length - 1) {
+    if (idx === TITLE_ANALYSIS_INDEX && flattenedRef.current[0]) {
+      void handleLongPressSentence(flattenedRef.current[0].sentence, 0);
+    } else if (idx >= 0 && idx < flattenedRef.current.length - 1) {
       void handleLongPressSentence(flattenedRef.current[idx + 1].sentence, idx + 1);
     }
   }, [handleLongPressSentence]);
@@ -1467,9 +1622,13 @@ export default function ArticleReaderScreen() {
     []
   );
 
+  const selectedTitleTokenKey =
+    selectedParaListIdx === -1 ? selectedTokenKey : null;
+
   const listHeader = useMemo(() => {
     if (!article) return null;
     const scriptColors = theme.scripts[article.script] ?? theme.scripts.ja;
+    const titleFontSize = Math.max(currentFontSize + 3, 21);
     return (
       <View style={styles.articleHeader}>
         <View style={styles.metaBadges}>
@@ -1504,40 +1663,37 @@ export default function ArticleReaderScreen() {
           ) : null}
         </View>
 
-        <Text style={[styles.titleOriginal, { color: theme.text }]}>
-          {article.title}
-        </Text>
-        {!isBookChapter && article.title_vi ? (
-          <View style={styles.titleTransWrap}>
-            <TouchableOpacity
-              onPress={() => setTitleTransOpen((prev) => !prev)}
-              style={styles.miniAction}
-              hitSlop={6}
-            >
-              <Ionicons
-                name={titleTransOpen ? 'chevron-up' : 'language-outline'}
-                size={14}
-                color={theme.textMuted}
-              />
-              <Text style={[styles.miniActionText, { color: theme.textMuted }]}>
-                {titleTransOpen ? 'Ẩn dịch tiêu đề' : 'Dịch tiêu đề'}
-              </Text>
-            </TouchableOpacity>
-            {titleTransOpen ? (
-              <Text
-                style={[
-                  styles.sentTranslation,
-                  {
-                    color: theme.textSecondary,
-                    backgroundColor: theme.surfaceAlt,
-                  },
-                ]}
-              >
-                {article.title_vi}
-              </Text>
-            ) : null}
+        {titleSentence && titleSentence.tokens.length > 0 ? (
+          <View style={styles.titleTokensFlow}>
+            {titleSentence.tokens.map((tok, tIdx) => {
+              const tokenKey = `title:${tIdx}`;
+              return (
+                <RubyToken
+                  key={tokenKey}
+                  token={tok}
+                  theme={theme}
+                  showRuby={showRuby}
+                  highlightMode={highlightMode}
+                  hiddenLevels={hiddenLevelsSet}
+                  selected={selectedTitleTokenKey === tokenKey}
+                  fontSize={titleFontSize}
+                  tokenKey={tokenKey}
+                  sentence={titleSentence}
+                  sentenceGlobalIndex={TITLE_ANALYSIS_INDEX}
+                  paraListIdx={-1}
+                  sentIdx={0}
+                  tokIdx={tIdx}
+                  onPressToken={handleTapToken}
+                  onLongPressSentence={handleLongPressSentence}
+                />
+              );
+            })}
           </View>
-        ) : null}
+        ) : (
+          <Text style={[styles.titleOriginal, { color: theme.text }]}>
+            {article.title}
+          </Text>
+        )}
 
         <LevelDistributionBar
           article={article}
@@ -1556,7 +1712,14 @@ export default function ArticleReaderScreen() {
     theme,
     isBookChapter,
     bookInfo,
-    titleTransOpen,
+    titleSentence,
+    showRuby,
+    highlightMode,
+    hiddenLevelsSet,
+    selectedTitleTokenKey,
+    currentFontSize,
+    handleTapToken,
+    handleLongPressSentence,
     settings.hiddenHighlightLevels,
     toggleHighlightLevel,
   ]);
@@ -1606,55 +1769,29 @@ export default function ArticleReaderScreen() {
         styles.container,
         {
           backgroundColor: theme.readerBackground,
-          paddingTop: headerVisible ? 0 : insets.top,
         },
       ]}
     >
-      <JsStack.Screen
-        options={{
-          title: headerScreenTitle,
-          headerShown: headerVisible,
-          headerRight: !isBookChapter
-            ? () => (
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => void handleToggleRead()}
-                  hitSlop={8}
-                  style={{ marginRight: 4 }}
-                  accessibilityLabel={
-                    article.is_read ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'
-                  }
-                >
-                  <Ionicons
-                    name={
-                      article.is_read
-                        ? 'checkmark-circle'
-                        : 'checkmark-circle-outline'
-                    }
-                    size={24}
-                    color={article.is_read ? theme.success : theme.textMuted}
-                  />
-                </TouchableOpacity>
-              )
-            : undefined,
-        }}
-      />
+      <JsStack.Screen options={{ headerShown: false }} />
 
-      {/* Virtualized Paragraph Reader */}
+      {/* Virtualized Paragraph Reader (constant height — header floats above it) */}
       <FlatList
         ref={listRef}
         data={readerItems}
         keyExtractor={keyExtractor}
         renderItem={renderReaderItem}
         ListHeaderComponent={listHeader}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: overlayHeaderHeight + spacing.md },
+        ]}
         ItemSeparatorComponent={ParaSeparator}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={false}
-        initialNumToRender={10}
-        maxToRenderPerBatch={10}
-        windowSize={11}
-        updateCellsBatchingPeriod={30}
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        windowSize={7}
+        updateCellsBatchingPeriod={25}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         onScrollBeginDrag={handleScrollBeginDrag}
         onScroll={handleListScroll}
@@ -1664,6 +1801,62 @@ export default function ArticleReaderScreen() {
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
       />
+
+      {/* Absolute-positioned Floating Overlay Header (0px layout shift on FlatList) */}
+      <Animated.View
+        pointerEvents={headerVisible ? 'auto' : 'none'}
+        style={[
+          styles.overlayHeader,
+          {
+            height: overlayHeaderHeight,
+            paddingTop: insets.top,
+            backgroundColor: theme.surface,
+            borderBottomColor: theme.borderSubtle,
+            transform: [{ translateY: headerTranslateY }],
+          },
+        ]}
+      >
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={() => router.back()}
+          hitSlop={8}
+          style={styles.overlayBackBtn}
+          accessibilityLabel="Quay lại"
+        >
+          <Ionicons name="chevron-back" size={26} color={theme.text} />
+        </TouchableOpacity>
+
+        <Text
+          numberOfLines={1}
+          style={[styles.overlayHeaderTitle, { color: theme.text }]}
+        >
+          {headerScreenTitle}
+        </Text>
+
+        <View style={styles.overlayHeaderRight}>
+          {!isBookChapter ? (
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => void handleToggleRead()}
+              hitSlop={8}
+              style={styles.overlayActionBtn}
+              accessibilityLabel={
+                article.is_read ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'
+              }
+            >
+              <Ionicons
+                name={
+                  article.is_read
+                    ? 'checkmark-circle'
+                    : 'checkmark-circle-outline'
+                }
+                size={24}
+                color={article.is_read ? theme.success : theme.textMuted}
+              />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </Animated.View>
 
       {/* Isolated Bottom Offline TTS Player */}
       <IsolatedTTSBar
@@ -1710,7 +1903,10 @@ export default function ArticleReaderScreen() {
         aiLoading={aiLoading}
         aiError={aiError}
         canPrevSentence={
-          analysisTarget !== null && analysisTarget.sentenceNumber > 1
+          analysisTarget !== null &&
+          (hasInteractiveTitle
+            ? analysisTarget.sentenceNumber >= 1
+            : analysisTarget.sentenceNumber > 1)
         }
         canNextSentence={
           analysisTarget !== null &&
@@ -1736,8 +1932,45 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  overlayHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  overlayBackBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 20,
+  },
+  overlayHeaderTitle: {
+    flex: 1,
+    fontSize: 17,
+    fontWeight: '700',
+    paddingHorizontal: 4,
+  },
+  overlayHeaderRight: {
+    minWidth: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingRight: 4,
+  },
+  overlayActionBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   scrollContent: {
-    padding: spacing.lg,
+    paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
   articleHeader: {
@@ -1755,14 +1988,15 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginLeft: 2,
   },
+  titleTokensFlow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-end',
+  },
   titleOriginal: {
     fontSize: 23,
     lineHeight: 33,
     fontWeight: '700',
-  },
-  titleTransWrap: {
-    gap: 4,
-    alignItems: 'flex-start',
   },
   tipText: {
     fontSize: 12,
@@ -1789,23 +2023,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'flex-end',
-  },
-  miniAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  miniActionText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  sentTranslation: {
-    fontSize: 13.5,
-    lineHeight: 20,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: spacing.xs + 2,
-    borderRadius: radius.sm,
-    marginTop: 2,
   },
   footerWrap: {
     marginTop: spacing.lg,

@@ -2,13 +2,15 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Modal,
+  Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import type { Article, ScriptType } from '../../src/core';
@@ -27,6 +29,13 @@ import {
 
 type ScriptFilter = 'all' | ScriptType;
 type ReadStatusFilter = 'all' | 'unread' | 'read';
+type PickerKind = 'script' | 'source' | 'date' | null;
+
+interface PickerOption {
+  key: string;
+  label: string;
+  subtitle?: string;
+}
 
 const SCRIPT_FILTERS: Array<{ key: ScriptFilter; label: string }> = [
   { key: 'all', label: 'Tất cả' },
@@ -41,14 +50,15 @@ const READ_STATUS_FILTERS: Array<{ key: ReadStatusFilter; label: string }> = [
   { key: 'read', label: 'Đã đọc' },
 ];
 
-function formatDateChipLabel(isoDate: string): string {
+function formatFullDateLabel(isoDate: string): string {
   const parts = isoDate.split('-');
   if (parts.length !== 3) return isoDate;
-  return `${parts[2]}/${parts[1]}`;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
 export default function ArticlesScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const {
     repo,
     theme,
@@ -67,6 +77,7 @@ export default function ArticlesScreen() {
   const [readStatusFilter, setReadStatusFilter] =
     useState<ReadStatusFilter>('all');
   const [dateFilter, setDateFilter] = useState<string>('all');
+  const [activePicker, setActivePicker] = useState<PickerKind>(null);
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,6 +86,90 @@ export default function ArticlesScreen() {
     if (scriptFilter === 'all') return NEWSPAPER_SOURCES;
     return NEWSPAPER_SOURCES.filter((s) => s.script === scriptFilter);
   }, [scriptFilter]);
+
+  const hasActiveFilter =
+    scriptFilter !== 'all' ||
+    sourceFilter !== 'all' ||
+    dateFilter !== 'all' ||
+    readStatusFilter !== 'all';
+
+  const resetAllFilters = useCallback(() => {
+    setScriptFilter('all');
+    setSourceFilter('all');
+    setDateFilter('all');
+    setReadStatusFilter('all');
+  }, []);
+
+  const scriptTriggerLabel = useMemo(() => {
+    if (scriptFilter === 'all') return 'Ngôn ngữ';
+    return (
+      SCRIPT_FILTERS.find((f) => f.key === scriptFilter)?.label ?? 'Ngôn ngữ'
+    );
+  }, [scriptFilter]);
+
+  const sourceTriggerLabel = useMemo(() => {
+    if (sourceFilter === 'all') return 'Nguồn báo';
+    const found = NEWSPAPER_SOURCES.find((s) => s.id === sourceFilter);
+    if (!found) return sourceFilter;
+    if (found.id === 'asahi') return 'Asahi';
+    if (found.id === 'jiji') return 'Jiji';
+    if (found.id === 'sankei') return 'Sankei';
+    return found.name;
+  }, [sourceFilter]);
+
+  const dateTriggerLabel = useMemo(() => {
+    if (dateFilter === 'all') return 'Ngày';
+    return formatFullDateLabel(dateFilter);
+  }, [dateFilter]);
+
+  const pickerMeta = useMemo<{
+    title: string;
+    selectedKey: string;
+    options: PickerOption[];
+  } | null>(() => {
+    if (activePicker === 'script') {
+      return {
+        title: 'Chọn ngôn ngữ',
+        selectedKey: scriptFilter,
+        options: SCRIPT_FILTERS.map((f) => ({ key: f.key, label: f.label })),
+      };
+    }
+    if (activePicker === 'source') {
+      return {
+        title: 'Chọn nguồn báo',
+        selectedKey: sourceFilter,
+        options: [
+          { key: 'all', label: 'Mọi nguồn' },
+          ...visibleSources.map((src) => ({
+            key: src.id,
+            label: src.label,
+            subtitle: getScriptLabel(src.script),
+          })),
+        ],
+      };
+    }
+    if (activePicker === 'date') {
+      return {
+        title: 'Chọn ngày xuất bản',
+        selectedKey: dateFilter,
+        options: [
+          { key: 'all', label: 'Mọi ngày' },
+          ...availableDates.map((d) => ({
+            key: d,
+            label: formatFullDateLabel(d),
+          })),
+        ],
+      };
+    }
+    return null;
+  }, [
+    activePicker,
+    scriptFilter,
+    sourceFilter,
+    dateFilter,
+    visibleSources,
+    availableDates,
+  ]);
 
   useEffect(() => {
     if (!repo) return;
@@ -114,16 +209,33 @@ export default function ArticlesScreen() {
     void loadArticles();
   }, [loadArticles, dataVersion]);
 
-  const handleSelectScript = (next: ScriptFilter) => {
-    setScriptFilter(next);
-    if (
-      sourceFilter !== 'all' &&
-      next !== 'all' &&
-      !NEWSPAPER_SOURCES.some((s) => s.id === sourceFilter && s.script === next)
-    ) {
-      setSourceFilter('all');
-    }
-  };
+  const handleSelectScript = useCallback(
+    (next: ScriptFilter) => {
+      setScriptFilter(next);
+      if (
+        sourceFilter !== 'all' &&
+        next !== 'all' &&
+        !NEWSPAPER_SOURCES.some((s) => s.id === sourceFilter && s.script === next)
+      ) {
+        setSourceFilter('all');
+      }
+    },
+    [sourceFilter]
+  );
+
+  const handleSelectPickerOption = useCallback(
+    (key: string) => {
+      if (activePicker === 'script') {
+        handleSelectScript(key as ScriptFilter);
+      } else if (activePicker === 'source') {
+        setSourceFilter(key);
+      } else if (activePicker === 'date') {
+        setDateFilter(key);
+      }
+      setActivePicker(null);
+    },
+    [activePicker, handleSelectScript]
+  );
 
   const handleRefresh = useCallback(async () => {
     await syncNow(undefined, false);
@@ -238,7 +350,7 @@ export default function ArticlesScreen() {
         {/* Footer info */}
         <View style={styles.cardFooter}>
           <Text style={[styles.footerMeta, { color: theme.textMuted }]}>
-            {item.paragraphs.length} đoạn văn
+            {item.paragraph_count ?? item.paragraphs.length} đoạn văn
           </Text>
           <View style={styles.readMoreRow}>
             <Text
@@ -298,211 +410,184 @@ export default function ArticlesScreen() {
           </Text>
         </TouchableOpacity>
 
-        {/* Script filter chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-        >
-          {SCRIPT_FILTERS.map((f) => {
-            const active = scriptFilter === f.key;
-            return (
-              <TouchableOpacity
-                key={f.key}
-                activeOpacity={0.75}
-                onPress={() => handleSelectScript(f.key)}
-                style={[
-                  styles.filterChip,
-                  {
-                    backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    { color: active ? theme.primaryText : theme.textSecondary },
-                  ]}
-                >
-                  {f.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {/* Source filter chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.sourceRow}
-        >
+        {/* Row 1: 3 compact dropdown triggers */}
+        <View style={styles.dropdownRow}>
           <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => setSourceFilter('all')}
+            activeOpacity={0.78}
+            onPress={() => setActivePicker('script')}
             style={[
-              styles.sourceChip,
+              styles.dropdownTrigger,
               {
                 backgroundColor:
-                  sourceFilter === 'all' ? theme.primaryMuted : 'transparent',
+                  scriptFilter !== 'all'
+                    ? theme.primaryMuted
+                    : theme.surfaceAlt,
                 borderColor:
-                  sourceFilter === 'all' ? theme.primary : theme.border,
+                  scriptFilter !== 'all' ? theme.primary : theme.borderSubtle,
               },
             ]}
           >
             <Text
+              numberOfLines={1}
               style={[
-                styles.sourceChipText,
+                styles.dropdownTriggerText,
                 {
                   color:
-                    sourceFilter === 'all'
+                    scriptFilter !== 'all'
                       ? theme.primary
                       : theme.textSecondary,
                 },
               ]}
             >
-              Mọi nguồn báo
+              {scriptTriggerLabel}
             </Text>
+            <Ionicons
+              name="chevron-down"
+              size={14}
+              color={
+                scriptFilter !== 'all' ? theme.primary : theme.textMuted
+              }
+            />
           </TouchableOpacity>
 
-          {visibleSources.map((src) => {
-            const active = sourceFilter === src.id;
-            return (
-              <TouchableOpacity
-                key={src.id}
-                activeOpacity={0.75}
-                onPress={() => setSourceFilter(src.id)}
-                style={[
-                  styles.sourceChip,
-                  {
-                    backgroundColor: active ? theme.primaryMuted : 'transparent',
-                    borderColor: active ? theme.primary : theme.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.sourceChipText,
-                    { color: active ? theme.primary : theme.textSecondary },
-                  ]}
-                >
-                  {src.id === 'asahi'
-                    ? 'Asahi (朝日)'
-                    : src.id === 'jiji'
-                    ? 'Jiji (時事)'
-                    : src.id === 'sankei'
-                    ? 'Sankei (産経)'
-                    : src.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {/* Read status & date filter chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.sourceRow}
-        >
-          {READ_STATUS_FILTERS.map((f) => {
-            const active = readStatusFilter === f.key;
-            return (
-              <TouchableOpacity
-                key={`read-${f.key}`}
-                activeOpacity={0.75}
-                onPress={() => setReadStatusFilter(f.key)}
-                style={[
-                  styles.sourceChip,
-                  {
-                    backgroundColor: active
-                      ? theme.primaryMuted
-                      : 'transparent',
-                    borderColor: active ? theme.primary : theme.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.sourceChipText,
-                    { color: active ? theme.primary : theme.textSecondary },
-                  ]}
-                >
-                  {f.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-
-          {availableDates.length > 0 ? (
-            <View
+          <TouchableOpacity
+            activeOpacity={0.78}
+            onPress={() => setActivePicker('source')}
+            style={[
+              styles.dropdownTrigger,
+              {
+                backgroundColor:
+                  sourceFilter !== 'all'
+                    ? theme.primaryMuted
+                    : theme.surfaceAlt,
+                borderColor:
+                  sourceFilter !== 'all' ? theme.primary : theme.borderSubtle,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
               style={[
-                styles.chipDivider,
-                { backgroundColor: theme.border },
-              ]}
-            />
-          ) : null}
-
-          {availableDates.length > 0 ? (
-            <TouchableOpacity
-              activeOpacity={0.75}
-              onPress={() => setDateFilter('all')}
-              style={[
-                styles.sourceChip,
+                styles.dropdownTriggerText,
                 {
-                  backgroundColor:
-                    dateFilter === 'all' ? theme.primaryMuted : 'transparent',
-                  borderColor:
-                    dateFilter === 'all' ? theme.primary : theme.border,
+                  color:
+                    sourceFilter !== 'all'
+                      ? theme.primary
+                      : theme.textSecondary,
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.sourceChipText,
-                  {
-                    color:
-                      dateFilter === 'all'
-                        ? theme.primary
-                        : theme.textSecondary,
-                  },
-                ]}
-              >
-                Mọi ngày
+              {sourceTriggerLabel}
+            </Text>
+            <Ionicons
+              name="chevron-down"
+              size={14}
+              color={
+                sourceFilter !== 'all' ? theme.primary : theme.textMuted
+              }
+            />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.78}
+            onPress={() => setActivePicker('date')}
+            style={[
+              styles.dropdownTrigger,
+              {
+                backgroundColor:
+                  dateFilter !== 'all' ? theme.primaryMuted : theme.surfaceAlt,
+                borderColor:
+                  dateFilter !== 'all' ? theme.primary : theme.borderSubtle,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.dropdownTriggerText,
+                {
+                  color:
+                    dateFilter !== 'all' ? theme.primary : theme.textSecondary,
+                },
+              ]}
+            >
+              {dateTriggerLabel}
+            </Text>
+            <Ionicons
+              name="chevron-down"
+              size={14}
+              color={dateFilter !== 'all' ? theme.primary : theme.textMuted}
+            />
+          </TouchableOpacity>
+        </View>
+
+        {/* Row 2: 3-way read-status segmented control + conditional reset */}
+        <View style={styles.segmentedRow}>
+          <View
+            style={[
+              styles.segmentedControl,
+              {
+                backgroundColor: theme.surfaceAlt,
+                borderColor: theme.borderSubtle,
+              },
+            ]}
+          >
+            {READ_STATUS_FILTERS.map((f) => {
+              const active = readStatusFilter === f.key;
+              return (
+                <TouchableOpacity
+                  key={`read-${f.key}`}
+                  activeOpacity={0.78}
+                  onPress={() => setReadStatusFilter(f.key)}
+                  style={[
+                    styles.segmentedItem,
+                    active && {
+                      backgroundColor: theme.card,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.segmentedItemText,
+                      {
+                        color: active ? theme.primary : theme.textSecondary,
+                        fontWeight: active ? '700' : '600',
+                      },
+                    ]}
+                  >
+                    {f.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {hasActiveFilter ? (
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={resetAllFilters}
+              style={[
+                styles.resetBtn,
+                {
+                  backgroundColor: theme.dangerBg,
+                  borderColor: theme.danger + '40',
+                },
+              ]}
+              accessibilityLabel="Đặt lại tất cả bộ lọc"
+            >
+              <Ionicons
+                name="refresh-outline"
+                size={13}
+                color={theme.danger}
+              />
+              <Text style={[styles.resetBtnText, { color: theme.danger }]}>
+                Đặt lại
               </Text>
             </TouchableOpacity>
           ) : null}
-
-          {availableDates.map((d) => {
-            const active = dateFilter === d;
-            return (
-              <TouchableOpacity
-                key={`date-${d}`}
-                activeOpacity={0.75}
-                onPress={() => setDateFilter(d)}
-                style={[
-                  styles.sourceChip,
-                  {
-                    backgroundColor: active
-                      ? theme.primaryMuted
-                      : 'transparent',
-                    borderColor: active ? theme.primary : theme.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.sourceChipText,
-                    { color: active ? theme.primary : theme.textSecondary },
-                  ]}
-                >
-                  {formatDateChipLabel(d)}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        </View>
       </View>
 
       {/* Sync message banner */}
@@ -565,16 +650,128 @@ export default function ArticlesScreen() {
               title="Chưa có bài báo phù hợp"
               subtitle="Hãy thử đổi bộ lọc nguồn báo hoặc nhấn Cập nhật báo mới để đồng bộ nội dung offline."
               actionLabel="Xóa bộ lọc"
-              onAction={() => {
-                setScriptFilter('all');
-                setSourceFilter('all');
-                setReadStatusFilter('all');
-                setDateFilter('all');
-              }}
+              onAction={resetAllFilters}
             />
           }
         />
       )}
+
+      {/* Shared Picker Bottom-Sheet Modal */}
+      <Modal
+        visible={pickerMeta !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActivePicker(null)}
+      >
+        <View style={styles.pickerOverlay}>
+          <Pressable
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: theme.backdrop },
+            ]}
+            onPress={() => setActivePicker(null)}
+          />
+          {pickerMeta ? (
+            <View
+              style={[
+                styles.pickerSheet,
+                {
+                  backgroundColor: theme.surfaceElevated,
+                  borderColor: theme.border,
+                  paddingBottom: Math.max(
+                    spacing.lg,
+                    insets.bottom + spacing.sm
+                  ),
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.pickerHandle,
+                  { backgroundColor: theme.border },
+                ]}
+              />
+              <View
+                style={[
+                  styles.pickerHeader,
+                  { borderBottomColor: theme.divider },
+                ]}
+              >
+                <Text style={[styles.pickerTitle, { color: theme.text }]}>
+                  {pickerMeta.title}
+                </Text>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setActivePicker(null)}
+                  hitSlop={8}
+                  accessibilityLabel="Đóng"
+                >
+                  <Ionicons
+                    name="close"
+                    size={22}
+                    color={theme.textSecondary}
+                  />
+                </TouchableOpacity>
+              </View>
+              <FlatList
+                data={pickerMeta.options}
+                keyExtractor={(opt) => opt.key}
+                style={styles.pickerList}
+                keyboardShouldPersistTaps="handled"
+                renderItem={({ item: opt }) => {
+                  const selected = opt.key === pickerMeta.selectedKey;
+                  return (
+                    <TouchableOpacity
+                      activeOpacity={0.72}
+                      onPress={() => handleSelectPickerOption(opt.key)}
+                      style={[
+                        styles.pickerOption,
+                        {
+                          backgroundColor: selected
+                            ? theme.primaryMuted
+                            : 'transparent',
+                          borderBottomColor: theme.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <View style={styles.pickerOptionTextWrap}>
+                        <Text
+                          style={[
+                            styles.pickerOptionLabel,
+                            {
+                              color: selected ? theme.primary : theme.text,
+                              fontWeight: selected ? '700' : '500',
+                            },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                        {opt.subtitle ? (
+                          <Text
+                            style={[
+                              styles.pickerOptionSubtitle,
+                              { color: theme.textMuted },
+                            ]}
+                          >
+                            {opt.subtitle}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {selected ? (
+                        <Ionicons
+                          name="checkmark"
+                          size={20}
+                          color={theme.primary}
+                        />
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                }}
+              />
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -603,39 +800,119 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
   },
-  chipRow: {
+  dropdownRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
     paddingHorizontal: spacing.lg,
-    gap: spacing.sm,
   },
-  filterChip: {
-    paddingHorizontal: spacing.md + 2,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
+  dropdownTrigger: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 7,
+    borderRadius: radius.md,
     borderWidth: 1,
+    minWidth: 0,
   },
-  filterChipText: {
-    fontSize: 13,
+  dropdownTriggerText: {
+    flex: 1,
+    fontSize: 12.5,
     fontWeight: '600',
   },
-  sourceRow: {
+  segmentedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    gap: 6,
   },
-  sourceChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 4,
-    borderRadius: radius.sm,
+  segmentedControl: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 3,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  sourceChipText: {
-    fontSize: 12,
-    fontWeight: '600',
+  segmentedItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
   },
-  chipDivider: {
-    width: 1,
-    height: 16,
+  segmentedItemText: {
+    fontSize: 12,
+  },
+  resetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 7,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  resetBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pickerOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  pickerSheet: {
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.sm,
+    maxHeight: '60%',
+  },
+  pickerHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
     alignSelf: 'center',
-    marginHorizontal: 2,
+    marginBottom: spacing.xs,
+  },
+  pickerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  pickerTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  pickerList: {
+    flexGrow: 0,
+  },
+  pickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: spacing.md,
+  },
+  pickerOptionTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  pickerOptionLabel: {
+    fontSize: 15,
+  },
+  pickerOptionSubtitle: {
+    fontSize: 12,
   },
   syncBanner: {
     flexDirection: 'row',

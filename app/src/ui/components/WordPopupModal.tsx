@@ -158,9 +158,14 @@ export const WordPopupModal = React.memo(function WordPopupModal({
   });
   swipeConfigRef.current = {
     enabled: visible && Boolean(context),
-    hThreshold: 34,
-    vThreshold: 38,
-    dominanceRatio: 1.1,
+    thresholds: {
+      hThreshold: 34,
+      downThreshold: 48,
+      upThreshold: 68,
+      dominanceRatio: 1.25,
+      vDominanceRatio: 1.6,
+      maxCrossAxisForVertical: 46,
+    },
     onTouchStart: () => {
       touchStartScrollYRef.current = scrollOffsetRef.current;
     },
@@ -172,17 +177,17 @@ export const WordPopupModal = React.memo(function WordPopupModal({
       const absDx = Math.abs(dx);
       const absDy = Math.abs(dy);
       if (!showDeckPicker) {
-        // Zero restrictions: full screen, all 4 directions anywhere
-        return absDx > 12 || absDy > 12;
+        // Capture below Android 8dp touch slop so JS wins over native ScrollView
+        return absDx > 6 || absDy > 6;
       }
       // When deck picker list is open, keep vertical scroll usable unless starting on backdrop/chrome/top
-      if (absDx > 14 && absDx > absDy * 1.15) return true;
+      if (absDx > 6 && absDx > absDy * 1.15) return true;
       if (
-        dy > 16 &&
-        absDy > absDx * 1.15 &&
+        dy > 6 &&
+        absDy > absDx * 1.25 &&
         (backdropTouchRef.current ||
           chromeTouchRef.current ||
-          touchStartScrollYRef.current <= 12)
+          touchStartScrollYRef.current <= 24)
       ) {
         return true;
       }
@@ -214,6 +219,10 @@ export const WordPopupModal = React.memo(function WordPopupModal({
   const swipeController = useRef(
     createFullScreenSwipeController(() => swipeConfigRef.current)
   ).current;
+
+  useEffect(() => {
+    swipeController.reset();
+  }, [visible, effectiveVocabId, swipeController]);
 
   useEffect(() => {
     if (!visible || !showDeckPicker || !effectiveVocabId || !hasCardInDeck) return;

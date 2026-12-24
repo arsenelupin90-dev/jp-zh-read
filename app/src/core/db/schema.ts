@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS articles (
   title_vi TEXT NOT NULL,
   level_summary_json TEXT NOT NULL,
   paragraphs_json TEXT NOT NULL,
+  paragraph_count INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   is_read INTEGER NOT NULL DEFAULT 0,
   read_at INTEGER,

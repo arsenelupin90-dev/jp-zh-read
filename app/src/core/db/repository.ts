@@ -59,11 +59,16 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 const ARTICLE_SUMMARY_COLUMNS =
-  'id, source_id, source_name, language, script, url, published_at, title, title_vi, level_summary_json, is_read, read_at, book_id, chapter_index, content_type';
+  'id, source_id, source_name, language, script, url, published_at, title, title_vi, level_summary_json, paragraph_count, is_read, read_at, book_id, chapter_index, content_type';
 
 function rowToArticle(row: Record<string, unknown>): Article {
   const rawType = row.content_type ? String(row.content_type) : 'news';
   const rawParas = row.paragraphs_json as string | undefined;
+  const paragraphs = rawParas ? safeJsonParse<Paragraph[]>(rawParas, []) : [];
+  const paragraphCount =
+    row.paragraph_count !== undefined && row.paragraph_count !== null
+      ? Number(row.paragraph_count)
+      : paragraphs.length;
   return {
     id: String(row.id),
     source_id: String(row.source_id),
@@ -78,7 +83,8 @@ function rowToArticle(row: Record<string, unknown>): Article {
       row.level_summary_json as string,
       { dominant: null, counts: {} }
     ),
-    paragraphs: rawParas ? safeJsonParse<Paragraph[]>(rawParas, []) : [],
+    paragraphs,
+    paragraph_count: paragraphCount,
     is_read: Boolean(Number(row.is_read ?? 0)),
     read_at:
       row.read_at !== null && row.read_at !== undefined
@@ -234,6 +240,31 @@ export class AppRepository {
         "ALTER TABLE articles ADD COLUMN content_type TEXT NOT NULL DEFAULT 'news'"
       );
     }
+    if (!names.has('paragraph_count')) {
+      await this.db.execAsync(
+        'ALTER TABLE articles ADD COLUMN paragraph_count INTEGER NOT NULL DEFAULT 0'
+      );
+    }
+    const staleRows = await this.db.getAllAsync<{
+      id: string;
+      paragraphs_json: string;
+    }>(
+      'SELECT id, paragraphs_json FROM articles WHERE paragraph_count = 0 AND length(paragraphs_json) > 2'
+    );
+    if (staleRows.length > 0) {
+      await this.db.withTransactionAsync(async () => {
+        for (const r of staleRows) {
+          const parsed = safeJsonParse<Paragraph[]>(r.paragraphs_json, []);
+          const count = Array.isArray(parsed) ? parsed.length : 0;
+          if (count > 0) {
+            await this.db.runAsync(
+              'UPDATE articles SET paragraph_count = ? WHERE id = ?',
+              [count, String(r.id)]
+            );
+          }
+        }
+      });
+    }
     await this.db.execAsync(
       'CREATE INDEX IF NOT EXISTS idx_articles_book ON articles(book_id, chapter_index)'
     );
@@ -332,18 +363,20 @@ export class AppRepository {
 
     await this.db.withTransactionAsync(async () => {
       for (const article of pack.articles) {
+        const paragraphs = article.paragraphs ?? [];
         const res = await this.db.runAsync(
           `INSERT INTO articles (
             id, pack_id, source_id, source_name, language, script, url,
-            published_at, title, title_vi, level_summary_json, paragraphs_json, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            published_at, title, title_vi, level_summary_json, paragraphs_json, paragraph_count, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             pack_id = excluded.pack_id,
             source_name = excluded.source_name,
             title = excluded.title,
             title_vi = excluded.title_vi,
             level_summary_json = excluded.level_summary_json,
-            paragraphs_json = excluded.paragraphs_json`,
+            paragraphs_json = excluded.paragraphs_json,
+            paragraph_count = excluded.paragraph_count`,
           [
             article.id,
             pack.pack_id,
@@ -356,7 +389,8 @@ export class AppRepository {
             article.title,
             article.title_vi,
             JSON.stringify(article.level_summary ?? { dominant: null, counts: {} }),
-            JSON.stringify(article.paragraphs ?? []),
+            JSON.stringify(paragraphs),
+            paragraphs.length,
             now,
           ]
         );
@@ -579,6 +613,7 @@ export class AppRepository {
 
       for (let i = 0; i < pack.chapters.length; i += 1) {
         const ch = pack.chapters[i];
+        const paragraphs = ch.paragraphs ?? [];
         const chapterIndex =
           typeof ch.chapter_index === 'number' && Number.isFinite(ch.chapter_index)
             ? ch.chapter_index
@@ -587,8 +622,8 @@ export class AppRepository {
           `INSERT INTO articles (
             id, pack_id, source_id, source_name, language, script, url,
             published_at, title, title_vi, level_summary_json, paragraphs_json,
-            created_at, book_id, chapter_index, content_type
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'book')
+            paragraph_count, created_at, book_id, chapter_index, content_type
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'book')
           ON CONFLICT(id) DO UPDATE SET
             pack_id = excluded.pack_id,
             source_name = excluded.source_name,
@@ -596,6 +631,7 @@ export class AppRepository {
             title_vi = excluded.title_vi,
             level_summary_json = excluded.level_summary_json,
             paragraphs_json = excluded.paragraphs_json,
+            paragraph_count = excluded.paragraph_count,
             book_id = excluded.book_id,
             chapter_index = excluded.chapter_index,
             content_type = 'book'`,
@@ -611,7 +647,8 @@ export class AppRepository {
             ch.title,
             ch.title_vi ?? '',
             JSON.stringify(ch.level_summary ?? { dominant: null, counts: {} }),
-            JSON.stringify(ch.paragraphs ?? []),
+            JSON.stringify(paragraphs),
+            paragraphs.length,
             now,
             book.id,
             chapterIndex,
