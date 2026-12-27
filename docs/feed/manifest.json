@@ -1,7 +1,46 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-24T07:23:13Z",
+  "updated_at": "2026-12-27T02:38:49Z",
   "packs": [
+    {
+      "id": "pack_2026-12-27",
+      "date": "2026-12-27",
+      "url": "packs/pack_2026-12-27.json.gz",
+      "sha256": "1349d4c0652d8e9d3ce55cbd322fb98b3f7083282869ac4dd875245f5f5f7351",
+      "article_count": 35,
+      "size_bytes": 787993,
+      "languages": [
+        "ja",
+        "zh-Hans",
+        "zh-Hant"
+      ]
+    },
+    {
+      "id": "pack_2026-12-26",
+      "date": "2026-12-26",
+      "url": "packs/pack_2026-12-26.json.gz",
+      "sha256": "ac0a49401166d3e3f4a51c6936599542e63302ce42b9743c0f0528ca90d50328",
+      "article_count": 35,
+      "size_bytes": 640436,
+      "languages": [
+        "ja",
+        "zh-Hans",
+        "zh-Hant"
+      ]
+    },
+    {
+      "id": "pack_2026-12-25",
+      "date": "2026-12-25",
+      "url": "packs/pack_2026-12-25.json.gz",
+      "sha256": "6e58884a7a2c25a6ce4e6c69e7eeaf068b8beafb1812d1e105329fe509aa2bb6",
+      "article_count": 34,
+      "size_bytes": 463543,
+      "languages": [
+        "ja",
+        "zh-Hans",
+        "zh-Hant"
+      ]
+    },
     {
       "id": "pack_2026-12-23",
       "date": "2026-12-23",
