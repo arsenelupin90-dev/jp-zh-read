@@ -17,6 +17,7 @@ import {
   SyncResult,
   WordStatus,
 } from '../../core';
+import { warmUpTts } from '../../core/tts/ttsService';
 import { getTheme, ThemeColors } from '../theme';
 
 interface AppContextValue {
@@ -60,6 +61,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const autoSyncedRef = useRef(false);
   const repoRef = useRef<AppRepository | null>(null);
   repoRef.current = repo;
+
+  useEffect(() => {
+    void warmUpTts();
+  }, []);
 
   const bumpDataVersion = useCallback(() => {
     setDataVersion((v) => v + 1);

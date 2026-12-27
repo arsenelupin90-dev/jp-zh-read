@@ -6,6 +6,11 @@ import {
   TTSPlayerState,
 } from '../types';
 
+type VoiceLike = {
+  language?: string;
+  identifier?: string;
+};
+
 type SpeechModuleLike = {
   speak: (
     text: string,
@@ -13,15 +18,31 @@ type SpeechModuleLike = {
       language?: string;
       rate?: number;
       pitch?: number;
+      onStart?: () => void;
       onDone?: () => void;
       onStopped?: () => void;
       onError?: (error: unknown) => void;
     }
   ) => void;
   stop: () => Promise<void> | void;
+  isSpeakingAsync?: () => Promise<boolean>;
+  getAvailableVoicesAsync?: () => Promise<VoiceLike[]>;
 };
 
+const COLD_START_WATCHDOG_MS = 1200;
+const STOP_SETTLE_MS = 35;
+
 let cachedSpeech: SpeechModuleLike | null | undefined;
+let cachedVoices: VoiceLike[] = [];
+let warmUpPromise: Promise<void> | null = null;
+let hasSpokenOnce = false;
+
+function unrefTimer(
+  timer: ReturnType<typeof setTimeout>
+): ReturnType<typeof setTimeout> {
+  (timer as { unref?: () => void }).unref?.();
+  return timer;
+}
 
 function getSpeech(): SpeechModuleLike | null {
   if (cachedSpeech !== undefined) return cachedSpeech;
@@ -37,7 +58,78 @@ function getSpeech(): SpeechModuleLike | null {
 
 export function clampTtsRate(rate: number): number {
   if (!Number.isFinite(rate)) return 0.9;
-  return Math.max(0.5, Math.min(1.5, Math.round(rate * 100) / 100));
+  return Math.max(0.5, Math.min(2.0, Math.round(rate * 100) / 100));
+}
+
+function normalizeTag(tag: string): string {
+  return tag.trim().replace(/_/g, '-');
+}
+
+export async function warmUpTts(): Promise<void> {
+  const speech = getSpeech();
+  if (!speech || typeof speech.getAvailableVoicesAsync !== 'function') return;
+  if (warmUpPromise) return warmUpPromise;
+
+  warmUpPromise = (async () => {
+    try {
+      const voices = await speech.getAvailableVoicesAsync!();
+      if (Array.isArray(voices) && voices.length > 0) {
+        cachedVoices = voices;
+      }
+    } catch {
+      // Ignore cold-start voice discovery errors
+    } finally {
+      warmUpPromise = null;
+    }
+  })();
+
+  return warmUpPromise;
+}
+
+export function resolveBestVoiceLanguage(
+  requestedTag: TTSLanguageTag,
+  availableVoices: Array<{ language?: string }>
+): string {
+  if (!Array.isArray(availableVoices) || availableVoices.length === 0) {
+    return requestedTag;
+  }
+
+  const reqNorm = normalizeTag(requestedTag);
+  const reqLower = reqNorm.toLowerCase();
+  const reqBase = reqLower.split('-')[0];
+
+  const normalizedVoices: string[] = [];
+  for (const voice of availableVoices) {
+    if (typeof voice?.language === 'string' && voice.language.trim().length > 0) {
+      normalizedVoices.push(normalizeTag(voice.language));
+    }
+  }
+  if (normalizedVoices.length === 0) return requestedTag;
+
+  // 1. Exact tag match (case-insensitive, '_' normalized to '-')
+  const exact = normalizedVoices.find((v) => v.toLowerCase() === reqLower);
+  if (exact) return requestedTag;
+
+  // 2. Same base language fallback (e.g. zh-TW -> zh-CN -> zh, ja-JP -> ja)
+  if (reqLower === 'zh-tw') {
+    const zhCn = normalizedVoices.find((v) => v.toLowerCase() === 'zh-cn');
+    if (zhCn) return zhCn;
+  } else if (reqLower === 'zh-cn') {
+    const zhTw = normalizedVoices.find((v) => v.toLowerCase() === 'zh-tw');
+    if (zhTw) return zhTw;
+  }
+
+  const regionalFallback = normalizedVoices.find((v) =>
+    v.toLowerCase().startsWith(`${reqBase}-`)
+  );
+  if (regionalFallback) return regionalFallback;
+
+  const baseFallback = normalizedVoices.find(
+    (v) => v.toLowerCase() === reqBase
+  );
+  if (baseFallback) return baseFallback;
+
+  return requestedTag;
 }
 
 export function getVoiceLanguage(
@@ -59,6 +151,15 @@ export async function stopSpeech(): Promise<void> {
   const speech = getSpeech();
   if (!speech) return;
   try {
+    if (typeof speech.isSpeakingAsync === 'function') {
+      const speaking = await speech.isSpeakingAsync();
+      if (!speaking) return;
+      await speech.stop();
+      await new Promise<void>((resolve) => {
+        unrefTimer(setTimeout(resolve, STOP_SETTLE_MS));
+      });
+      return;
+    }
     await speech.stop();
   } catch {
     // Ignore stop errors when nothing is speaking
@@ -76,18 +177,85 @@ export async function speakWord(
   if (!speech) return;
 
   await stopSpeech();
-  const language = getVoiceLanguage(scriptOrLang);
+  if (cachedVoices.length === 0) {
+    await warmUpTts();
+  }
+  const requestedTag = getVoiceLanguage(scriptOrLang);
+  const language = resolveBestVoiceLanguage(requestedTag, cachedVoices);
   const clampedRate = clampTtsRate(rate);
 
   return new Promise<void>((resolve) => {
-    speech.speak(cleaned, {
-      language,
-      rate: clampedRate,
-      pitch: 1.0,
-      onDone: () => resolve(),
-      onStopped: () => resolve(),
-      onError: () => resolve(),
-    });
+    let settled = false;
+    let started = false;
+    let retried = false;
+    let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+    let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearWatchdog = () => {
+      if (watchdogTimer !== null) {
+        clearTimeout(watchdogTimer);
+        watchdogTimer = null;
+      }
+    };
+
+    const clearAllTimers = () => {
+      clearWatchdog();
+      if (safetyTimer !== null) {
+        clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearAllTimers();
+      resolve();
+    };
+
+    const attemptSpeak = (lang: string) => {
+      if (settled) return;
+      try {
+        speech.speak(cleaned, {
+          language: lang,
+          rate: clampedRate,
+          pitch: 1.0,
+          onStart: () => {
+            if (settled) return;
+            started = true;
+            hasSpokenOnce = true;
+            clearWatchdog();
+          },
+          onDone: finish,
+          onStopped: finish,
+          onError: finish,
+        });
+      } catch {
+        finish();
+      }
+    };
+
+    const safetyTimeoutMs = Math.max(8000, cleaned.length * 450);
+    safetyTimer = unrefTimer(setTimeout(finish, safetyTimeoutMs));
+
+    if (!hasSpokenOnce) {
+      watchdogTimer = unrefTimer(
+        setTimeout(() => {
+          if (settled || started || retried) return;
+          retried = true;
+          void warmUpTts().then(() => {
+            if (settled || started) return;
+            const retryLanguage = resolveBestVoiceLanguage(
+              requestedTag,
+              cachedVoices
+            );
+            attemptSpeak(retryLanguage);
+          });
+        }, COLD_START_WATCHDOG_MS)
+      );
+    }
+
+    attemptSpeak(language);
   });
 }
 
@@ -103,6 +271,7 @@ export class SentenceTTSPlayer {
   private isPlaying: boolean = false;
   private isPaused: boolean = false;
   private sessionToken: number = 0;
+  private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private options: TTSPlayerOptions = {};
 
   configure(
@@ -157,6 +326,7 @@ export class SentenceTTSPlayer {
   pause(): void {
     if (!this.isPlaying) return;
     this.sessionToken += 1;
+    this.clearWatchdog();
     this.isPlaying = false;
     this.isPaused = true;
     void stopSpeech();
@@ -165,6 +335,7 @@ export class SentenceTTSPlayer {
 
   stop(): void {
     this.sessionToken += 1;
+    this.clearWatchdog();
     this.isPlaying = false;
     this.isPaused = false;
     this.currentIndex = 0;
@@ -232,8 +403,16 @@ export class SentenceTTSPlayer {
     this.options.onStateChange?.(this.getState());
   }
 
+  private clearWatchdog(): void {
+    if (this.watchdogTimer !== null) {
+      clearTimeout(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+  }
+
   private speakCurrent(): void {
     const token = ++this.sessionToken;
+    this.clearWatchdog();
     const text = this.sentences[this.currentIndex];
     this.options.onSentenceChange?.(this.currentIndex);
 
@@ -250,28 +429,90 @@ export class SentenceTTSPlayer {
       return;
     }
 
-    void stopSpeech().then(() => {
+    let started = false;
+    let retried = false;
+
+    const startUtterance = (isRetry: boolean) => {
       if (token !== this.sessionToken || !this.isPlaying) return;
-      speech.speak(text, {
-        language: this.language,
-        rate: this.rate,
-        pitch: 1.0,
-        onDone: () => {
-          if (token !== this.sessionToken || !this.isPlaying) return;
-          this.advance(token);
-        },
-        onStopped: () => {
-          // Handled by pause/stop/jump
-        },
-        onError: (err) => {
-          if (token !== this.sessionToken) return;
-          this.options.onError?.(err);
-          this.isPlaying = false;
-          this.isPaused = false;
-          this.emitState();
-        },
-      });
-    });
+      const language = resolveBestVoiceLanguage(this.language, cachedVoices);
+      try {
+        speech.speak(text, {
+          language,
+          rate: this.rate,
+          pitch: 1.0,
+          onStart: () => {
+            if (token !== this.sessionToken) return;
+            started = true;
+            hasSpokenOnce = true;
+            this.clearWatchdog();
+          },
+          onDone: () => {
+            if (token !== this.sessionToken || !this.isPlaying) return;
+            this.clearWatchdog();
+            this.advance(token);
+          },
+          onStopped: () => {
+            if (token !== this.sessionToken) return;
+            this.clearWatchdog();
+            // Handled by pause/stop/jump
+          },
+          onError: (err) => {
+            if (token !== this.sessionToken) return;
+            this.clearWatchdog();
+            this.options.onError?.(err);
+            this.isPlaying = false;
+            this.isPaused = false;
+            this.emitState();
+          },
+        });
+      } catch (err) {
+        this.clearWatchdog();
+        this.options.onError?.(err);
+        this.isPlaying = false;
+        this.isPaused = false;
+        this.emitState();
+        return;
+      }
+
+      if (
+        !isRetry &&
+        !hasSpokenOnce &&
+        !started &&
+        token === this.sessionToken &&
+        this.isPlaying
+      ) {
+        this.clearWatchdog();
+        this.watchdogTimer = unrefTimer(
+          setTimeout(() => {
+            if (
+              token !== this.sessionToken ||
+              !this.isPlaying ||
+              started ||
+              retried
+            ) {
+              return;
+            }
+            retried = true;
+            void warmUpTts().then(() => {
+              if (token !== this.sessionToken || !this.isPlaying || started) {
+                return;
+              }
+              startUtterance(true);
+            });
+          }, COLD_START_WATCHDOG_MS)
+        );
+      }
+    };
+
+    void (async () => {
+      await stopSpeech();
+      if (token !== this.sessionToken || !this.isPlaying) return;
+      if (cachedVoices.length === 0) {
+        await warmUpTts();
+        if (token !== this.sessionToken || !this.isPlaying) return;
+      }
+      startUtterance(false);
+    })();
   }
 
   private advance(token: number): void {
@@ -292,6 +533,8 @@ export class SentenceTTSPlayer {
 export const ttsService = {
   getVoiceLanguage,
   clampTtsRate,
+  warmUpTts,
+  resolveBestVoiceLanguage,
   speakWord,
   stop: stopSpeech,
   createPlayer: () => new SentenceTTSPlayer(),

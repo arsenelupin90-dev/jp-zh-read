@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
+  GestureResponderEvent,
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -85,6 +86,8 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
   const scrollViewRef = useRef<ScrollView>(null);
   const scrollOffsetRef = useRef(0);
   const touchStartScrollYRef = useRef(0);
+  const pullStartYRef = useRef<number | null>(null);
+  const lastDragDirRef = useRef<'up' | 'down' | null>(null);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
   const chromeTouchRef = useRef(false);
@@ -101,6 +104,8 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
       setOverflows(false);
       scrollOffsetRef.current = 0;
       touchStartScrollYRef.current = 0;
+      pullStartYRef.current = null;
+      lastDragDirRef.current = null;
       viewportHeightRef.current = 0;
       contentHeightRef.current = 0;
       chromeTouchRef.current = false;
@@ -123,6 +128,8 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
     if (visible && currentSentenceKey) {
       scrollOffsetRef.current = 0;
       touchStartScrollYRef.current = 0;
+      pullStartYRef.current = null;
+      lastDragDirRef.current = null;
       scrollViewRef.current?.scrollTo({ y: 0, animated: false });
     }
   }, [visible, currentSentenceKey]);
@@ -139,6 +146,37 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+  };
+
+  const handleScrollTouchStart = (e: GestureResponderEvent) => {
+    const y = e.nativeEvent.pageY;
+    pullStartYRef.current = typeof y === 'number' ? y : null;
+    lastDragDirRef.current = null;
+    touchStartScrollYRef.current = scrollOffsetRef.current;
+  };
+
+  const handleScrollTouchMove = (e: GestureResponderEvent) => {
+    const y = e.nativeEvent.pageY;
+    if (typeof y !== 'number') return;
+    if (pullStartYRef.current === null) {
+      pullStartYRef.current = y;
+      return;
+    }
+    const dy = y - pullStartYRef.current;
+    if (Math.abs(dy) >= 4) {
+      lastDragDirRef.current = dy > 0 ? 'down' : 'up';
+    }
+  };
+
+  const handleScrollEndDrag = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const startedAtTop = touchStartScrollYRef.current <= 2;
+    const endedAtTop = e.nativeEvent.contentOffset.y <= 2;
+    const dir = lastDragDirRef.current;
+    pullStartYRef.current = null;
+    lastDragDirRef.current = null;
+    if (startedAtTop && endedAtTop && dir === 'down') {
+      onClose();
+    }
   };
 
   const handleScrollLayout = (e: LayoutChangeEvent) => {
@@ -186,11 +224,11 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
     enabled: visible && Boolean(target),
     thresholds: {
       hThreshold: 26,
-      downThreshold: 44,
+      downThreshold: 38,
       upThreshold: Number.POSITIVE_INFINITY,
       dominanceRatio: 1.0,
-      vDominanceRatio: 1.35,
-      maxCrossAxisForVertical: 70,
+      vDominanceRatio: 1.15,
+      maxCrossAxisForVertical: 85,
     },
     onTouchStart: () => {
       touchStartScrollYRef.current = scrollOffsetRef.current;
@@ -385,14 +423,22 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
             </View>
           </View>
 
+          <View
+            style={styles.scrollView}
+            onTouchStart={handleScrollTouchStart}
+            onTouchMove={handleScrollTouchMove}
+          >
           <ScrollView
             ref={scrollViewRef}
-            style={styles.scrollView}
+            style={styles.scrollViewInner}
             scrollEnabled={overflows}
+            overScrollMode="never"
+            bounces={false}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
             scrollEventThrottle={16}
             onScroll={handleScroll}
+            onScrollEndDrag={handleScrollEndDrag}
             onLayout={handleScrollLayout}
             onContentSizeChange={handleContentSizeChange}
           >
@@ -615,6 +661,7 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
               </View>
             ) : null}
           </ScrollView>
+          </View>
 
           {/* Footer AI CTA */}
           <View
@@ -706,6 +753,10 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   scrollView: {
+    flexShrink: 1,
+    flexGrow: 0,
+  },
+  scrollViewInner: {
     flexShrink: 1,
     flexGrow: 0,
   },

@@ -490,7 +490,7 @@ export function computeArticleLevelDistribution(
   };
 }
 
-export const TTS_SPEEDS = [0.6, 0.8, 1.0, 1.25, 1.5] as const;
+export const TTS_SPEEDS = [0.6, 0.8, 1.0, 1.25, 1.5, 1.75, 2.0] as const;
 
 export function formatPublishedDate(iso: string): string {
   if (!iso) return '';

@@ -16,11 +16,13 @@ import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   DEFAULT_STUDY_SWIPE_CONFIG,
+  DEFAULT_STUDY_TAP_CONFIG,
   GEMINI_MODEL_OPTIONS,
   type Deck,
   type StorageStats,
   type StudySwipeAction,
   type StudySwipeConfig,
+  type StudyTapConfig,
 } from '../../src/core';
 import { useApp } from '../../src/ui/context/AppContext';
 import {
@@ -54,6 +56,9 @@ export default function SettingsScreen() {
   const [savedUrlNotice, setSavedUrlNotice] = useState(false);
   const [editingSwipeKey, setEditingSwipeKey] = useState<
     Exclude<keyof StudySwipeConfig, 'enabled'> | null
+  >(null);
+  const [editingTapKey, setEditingTapKey] = useState<
+    'backTapLeft' | 'backTapCenter' | 'backTapRight' | null
   >(null);
 
   const SWIPE_ACTION_LABELS: Record<StudySwipeAction, string> = {
@@ -103,6 +108,32 @@ export default function SettingsScreen() {
     void updateSettings({
       studySwipeConfig: {
         ...swipeCfg,
+        [key]: value,
+      },
+    });
+  };
+
+  const TAP_FIELDS: Array<{
+    key: 'backTapLeft' | 'backTapCenter' | 'backTapRight';
+    label: string;
+  }> = [
+    { key: 'backTapLeft', label: 'Chạm vùng trái' },
+    { key: 'backTapCenter', label: 'Chạm vùng giữa' },
+    { key: 'backTapRight', label: 'Chạm vùng phải' },
+  ];
+
+  const tapCfg = settings.studyTapConfig ?? DEFAULT_STUDY_TAP_CONFIG;
+  const activeTapField = editingTapKey
+    ? TAP_FIELDS.find((f) => f.key === editingTapKey) ?? null
+    : null;
+
+  const updateTapField = <K extends keyof StudyTapConfig>(
+    key: K,
+    value: StudyTapConfig[K]
+  ) => {
+    void updateSettings({
+      studyTapConfig: {
+        ...tapCfg,
         [key]: value,
       },
     });
@@ -571,6 +602,123 @@ export default function SettingsScreen() {
         </View>
       </View>
 
+      {/* Customizable Study Touch Controls */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: theme.card, borderColor: theme.borderSubtle },
+        ]}
+      >
+        <View style={styles.sectionHeader}>
+          <Ionicons name="finger-print-outline" size={19} color={theme.primary} />
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            Thao tác chạm khi học Flashcards
+          </Text>
+        </View>
+
+        <View style={styles.switchRowPlain}>
+          <View style={styles.switchInfo}>
+            <Text style={[styles.rowTitle, { color: theme.text }]}>
+              Chạm mặt trước để lật đáp án luôn
+            </Text>
+            <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+              Chạm trực tiếp vào thân thẻ để mở nghĩa và ví dụ
+            </Text>
+          </View>
+          <Switch
+            value={tapCfg.tapFrontToReveal}
+            onValueChange={(val) => updateTapField('tapFrontToReveal', val)}
+            trackColor={{ false: theme.border, true: theme.primary + '88' }}
+            thumbColor={tapCfg.tapFrontToReveal ? theme.primary : theme.surface}
+          />
+        </View>
+
+        <View style={[styles.switchRow, { borderTopColor: theme.divider }]}>
+          <View style={styles.switchInfo}>
+            <Text style={[styles.rowTitle, { color: theme.text }]}>
+              Chạm mặt sau để chọn Khó / Tốt / Dễ...
+            </Text>
+            <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+              Chia thân thẻ mặt sau thành 3 vùng: Trái · Giữa · Phải
+            </Text>
+          </View>
+          <Switch
+            value={tapCfg.tapBackEnabled}
+            onValueChange={(val) => updateTapField('tapBackEnabled', val)}
+            trackColor={{ false: theme.border, true: theme.primary + '88' }}
+            thumbColor={tapCfg.tapBackEnabled ? theme.primary : theme.surface}
+          />
+        </View>
+
+        {tapCfg.tapBackEnabled ? (
+          <>
+            <View style={styles.swipeList}>
+              {TAP_FIELDS.map((field) => (
+                <TouchableOpacity
+                  key={field.key}
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    setEditingSwipeKey(null);
+                    setEditingTapKey(field.key);
+                  }}
+                  style={[
+                    styles.swipeRow,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      borderColor: theme.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.swipeRowLabel, { color: theme.text }]}>
+                    {field.label}
+                  </Text>
+                  <View style={styles.swipeRowRight}>
+                    <Text
+                      style={[
+                        styles.swipeRowValue,
+                        { color: theme.primary },
+                      ]}
+                    >
+                      {SWIPE_ACTION_LABELS[tapCfg[field.key]]}
+                    </Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={15}
+                      color={theme.textMuted}
+                    />
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() =>
+                void updateSettings({
+                  studyTapConfig: { ...DEFAULT_STUDY_TAP_CONFIG },
+                })
+              }
+              style={styles.resetSwipeRow}
+            >
+              <Ionicons
+                name="refresh-outline"
+                size={15}
+                color={theme.textSecondary}
+              />
+              <Text
+                style={{
+                  color: theme.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: '600',
+                }}
+              >
+                Khôi phục chạm mặc định
+              </Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
+      </View>
+
       {/* Customizable Study Swipes */}
       <View
         style={[
@@ -617,7 +765,10 @@ export default function SettingsScreen() {
                 <TouchableOpacity
                   key={field.key}
                   activeOpacity={0.75}
-                  onPress={() => setEditingSwipeKey(field.key)}
+                  onPress={() => {
+                    setEditingTapKey(null);
+                    setEditingSwipeKey(field.key);
+                  }}
                   style={[
                     styles.swipeRow,
                     {
@@ -661,7 +812,10 @@ export default function SettingsScreen() {
                 <TouchableOpacity
                   key={field.key}
                   activeOpacity={0.75}
-                  onPress={() => setEditingSwipeKey(field.key)}
+                  onPress={() => {
+                    setEditingTapKey(null);
+                    setEditingSwipeKey(field.key);
+                  }}
                   style={[
                     styles.swipeRow,
                     {
@@ -936,15 +1090,21 @@ export default function SettingsScreen() {
         </Text>
       </View>
       <Modal
-        visible={activeSwipeField !== null}
+        visible={activeSwipeField !== null || activeTapField !== null}
         transparent
         animationType="fade"
-        onRequestClose={() => setEditingSwipeKey(null)}
+        onRequestClose={() => {
+          setEditingSwipeKey(null);
+          setEditingTapKey(null);
+        }}
       >
         <View style={[styles.modalBackdrop, { backgroundColor: theme.backdrop }]}>
           <Pressable
             style={styles.modalDismiss}
-            onPress={() => setEditingSwipeKey(null)}
+            onPress={() => {
+              setEditingSwipeKey(null);
+              setEditingTapKey(null);
+            }}
           />
           <View
             style={[
@@ -959,7 +1119,9 @@ export default function SettingsScreen() {
             <Text style={[styles.modalTitle, { color: theme.text }]}>
               {activeSwipeField
                 ? `${activeSwipeField.face === 'front' ? 'Mặt trước' : 'Mặt sau'} · ${activeSwipeField.label}`
-                : ''}
+                : activeTapField
+                  ? `Mặt sau · ${activeTapField.label}`
+                  : ''}
             </Text>
             {activeSwipeField
               ? (activeSwipeField.face === 'front'
@@ -1006,7 +1168,49 @@ export default function SettingsScreen() {
                     </TouchableOpacity>
                   );
                 })
-              : null}
+              : activeTapField
+                ? BACK_SWIPE_ACTIONS.map((action) => {
+                    const selected = tapCfg[activeTapField.key] === action;
+                    return (
+                      <TouchableOpacity
+                        key={action}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          updateTapField(activeTapField.key, action);
+                          setEditingTapKey(null);
+                        }}
+                        style={[
+                          styles.modalOption,
+                          {
+                            backgroundColor: selected
+                              ? theme.primaryMuted
+                              : 'transparent',
+                            borderBottomColor: theme.divider,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.modalOptionText,
+                            {
+                              color: selected ? theme.primary : theme.text,
+                              fontWeight: selected ? '700' : '500',
+                            },
+                          ]}
+                        >
+                          {SWIPE_ACTION_LABELS[action]}
+                        </Text>
+                        {selected ? (
+                          <Ionicons
+                            name="checkmark"
+                            size={18}
+                            color={theme.primary}
+                          />
+                        ) : null}
+                      </TouchableOpacity>
+                    );
+                  })
+                : null}
           </View>
         </View>
       </Modal>

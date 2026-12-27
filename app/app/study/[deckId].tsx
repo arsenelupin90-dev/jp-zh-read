@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -13,6 +13,7 @@ import {
   Card,
   Deck,
   previewIntervals,
+  reviewCard,
   ReviewRating,
   stopSpeech,
   StudyQueueStats,
@@ -44,7 +45,14 @@ export default function StudyScreen() {
   const [sessionReviewed, setSessionReviewed] = useState(0);
   const [sessionLapses, setSessionLapses] = useState(0);
   const [leechNotice, setLeechNotice] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+
+  const writeChainRef = useRef<Promise<void>>(Promise.resolve());
+  const dirtyRef = useRef(false);
+  const lastHandledCardRef = useRef<Card | null>(null);
+  const bumpDataVersionRef = useRef(bumpDataVersion);
+  bumpDataVersionRef.current = bumpDataVersion;
+  const refreshWordStatusesRef = useRef(refreshWordStatuses);
+  refreshWordStatusesRef.current = refreshWordStatuses;
 
   const loadQueue = useCallback(async () => {
     if (!repo || !deckId) {
@@ -75,12 +83,27 @@ export default function StudyScreen() {
   useEffect(() => {
     return () => {
       void stopSpeech();
+      if (dirtyRef.current) {
+        dirtyRef.current = false;
+        void writeChainRef.current.then(() => {
+          bumpDataVersionRef.current();
+          void refreshWordStatusesRef.current();
+        });
+      }
     };
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      if (deckId) {
+      if (!deckId) return;
+      if (dirtyRef.current) {
+        dirtyRef.current = false;
+        void writeChainRef.current.then(() => {
+          bumpDataVersionRef.current();
+          void refreshWordStatusesRef.current();
+          return loadQueue();
+        });
+      } else {
         void loadQueue();
       }
     }, [deckId, loadQueue])
@@ -93,51 +116,83 @@ export default function StudyScreen() {
     return previewIntervals(currentCard, deck.config, Date.now());
   }, [currentCard, deck]);
 
-  const handleRate = async (rating: ReviewRating) => {
-    if (!repo || !currentCard || !deck || submitting) return;
-    setSubmitting(true);
-    setLeechNotice(null);
-    try {
-      const outcome = await repo.submitReview(currentCard.id, rating);
-      setSessionReviewed((c) => c + 1);
-      if (rating === 1) setSessionLapses((c) => c + 1);
-      if (outcome.wasLeech) {
-        setLeechNotice(
-          `Thẻ "${currentCard.frontWord}" vừa bị đánh dấu khó nhớ (Leech).`
-        );
+  const handleRate = (rating: ReviewRating) => {
+    if (!repo || !currentCard || !deck) return;
+    if (lastHandledCardRef.current === currentCard) return;
+    lastHandledCardRef.current = currentCard;
+
+    const now = Date.now();
+    const ratedCard = currentCard;
+    const outcome = reviewCard(ratedCard, rating, deck.config, now);
+
+    setLeechNotice(
+      outcome.wasLeech
+        ? `Thẻ "${ratedCard.frontWord}" vừa bị đánh dấu khó nhớ (Leech).`
+        : null
+    );
+    setSessionReviewed((c) => c + 1);
+    if (rating === 1) setSessionLapses((c) => c + 1);
+
+    const remaining = queue.slice(1);
+    const shouldRequeueNow =
+      rating === 1 &&
+      (outcome.card.state === 'learning' ||
+        outcome.card.state === 'relearning');
+    const nextQueue = shouldRequeueNow
+      ? [...remaining, outcome.card]
+      : remaining;
+
+    setQueue(nextQueue);
+    setStats((prev) => {
+      let newRemaining = prev.newRemaining;
+      let learningDue = prev.learningDue;
+      let reviewRemaining = prev.reviewRemaining;
+      let newStudiedToday = prev.newStudiedToday;
+
+      if (ratedCard.state === 'new') {
+        newRemaining = Math.max(0, newRemaining - 1);
+        newStudiedToday += 1;
+      } else if (
+        ratedCard.state === 'learning' ||
+        ratedCard.state === 'relearning'
+      ) {
+        learningDue = Math.max(0, learningDue - 1);
+      } else if (ratedCard.state === 'review') {
+        reviewRemaining = Math.max(0, reviewRemaining - 1);
       }
-      bumpDataVersion();
-      void refreshWordStatuses();
 
-      // Reload due queue cleanly from SQLite
-      const nextQueue = await repo.getStudyQueue(deck.id);
+      if (shouldRequeueNow) {
+        learningDue += 1;
+      }
 
-      // If card was rated Again and is now in learning with very short interval,
-      // keep it at the end of current session queue so learner re-tests it immediately
-      const shouldRequeueNow =
-        rating === 1 &&
-        (outcome.card.state === 'learning' ||
-          outcome.card.state === 'relearning') &&
-        !nextQueue.cards.some((c) => c.id === outcome.card.id);
+      return {
+        newRemaining,
+        learningDue,
+        reviewRemaining,
+        totalDue: newRemaining + learningDue + reviewRemaining,
+        newStudiedToday,
+        reviewsDoneToday: prev.reviewsDoneToday + 1,
+      };
+    });
+    setRevealed(false);
 
-      const finalCards = shouldRequeueNow
-        ? [...nextQueue.cards, outcome.card]
-        : nextQueue.cards;
-
-      setQueue(finalCards);
-      setStats(
-        shouldRequeueNow
-          ? {
-              ...nextQueue.stats,
-              learningDue: nextQueue.stats.learningDue + 1,
-              totalDue: nextQueue.stats.totalDue + 1,
-            }
-          : nextQueue.stats
-      );
-      setRevealed(false);
-    } finally {
-      setSubmitting(false);
-    }
+    dirtyRef.current = true;
+    const cardId = ratedCard.id;
+    const isSessionDone = nextQueue.length === 0;
+    writeChainRef.current = writeChainRef.current
+      .then(async () => {
+        await repo.submitReview(cardId, rating, now);
+      })
+      .catch(() => {
+        // Keep the serialized write chain alive if a background write fails
+      })
+      .then(() => {
+        if (isSessionDone && dirtyRef.current) {
+          dirtyRef.current = false;
+          bumpDataVersionRef.current();
+          void refreshWordStatusesRef.current();
+        }
+      });
   };
 
   if (loading) {
@@ -217,7 +272,6 @@ export default function StudyScreen() {
 
       {currentCard && previews ? (
         <FlashcardView
-          key={currentCard.id + '-' + sessionReviewed}
           card={currentCard}
           stats={stats}
           previews={previews}
@@ -227,9 +281,10 @@ export default function StudyScreen() {
           autoPlayFrontAudio={Boolean(deck.config.autoPlayFrontAudio)}
           autoPlayBackAudio={Boolean(deck.config.autoPlayBackAudio)}
           swipeConfig={settings.studySwipeConfig}
+          tapConfig={settings.studyTapConfig}
           theme={theme}
           onReveal={() => setRevealed(true)}
-          onRate={(r) => void handleRate(r)}
+          onRate={handleRate}
         />
       ) : (
         <View style={styles.completeWrap}>

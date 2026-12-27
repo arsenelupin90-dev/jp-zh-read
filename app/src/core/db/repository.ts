@@ -22,7 +22,9 @@ import {
   SentenceAnalysis,
   StorageStats,
   StudyQueueResult,
+  StudySwipeAction,
   StudySwipeConfig,
+  StudyTapConfig,
   SyncedPackRecord,
   UpdateCardContentInput,
   VocabEntry,
@@ -42,6 +44,7 @@ import {
   DEFAULT_DECK_IDS,
   DEFAULT_SETTINGS,
   DEFAULT_STUDY_SWIPE_CONFIG,
+  DEFAULT_STUDY_TAP_CONFIG,
   SCHEMA_SQL,
 } from './schema';
 
@@ -1500,6 +1503,51 @@ export class AppRepository {
         ...DEFAULT_STUDY_SWIPE_CONFIG,
         ...safeJsonParse<Partial<StudySwipeConfig>>(map.studySwipeConfig, {}),
       },
+      studyTapConfig: (() => {
+        const VALID_TAP_ACTIONS = new Set<StudySwipeAction>([
+          'none',
+          'reveal',
+          'again',
+          'hard',
+          'good',
+          'easy',
+          'speak',
+        ]);
+        const raw = safeJsonParse<unknown>(map.studyTapConfig, null);
+        const obj =
+          raw && typeof raw === 'object' && !Array.isArray(raw)
+            ? (raw as Partial<StudyTapConfig>)
+            : {};
+        const pickAction = (
+          val: unknown,
+          fallback: StudySwipeAction
+        ): StudySwipeAction =>
+          typeof val === 'string' && VALID_TAP_ACTIONS.has(val as StudySwipeAction)
+            ? (val as StudySwipeAction)
+            : fallback;
+        return {
+          tapFrontToReveal:
+            typeof obj.tapFrontToReveal === 'boolean'
+              ? obj.tapFrontToReveal
+              : DEFAULT_STUDY_TAP_CONFIG.tapFrontToReveal,
+          tapBackEnabled:
+            typeof obj.tapBackEnabled === 'boolean'
+              ? obj.tapBackEnabled
+              : DEFAULT_STUDY_TAP_CONFIG.tapBackEnabled,
+          backTapLeft: pickAction(
+            obj.backTapLeft,
+            DEFAULT_STUDY_TAP_CONFIG.backTapLeft
+          ),
+          backTapCenter: pickAction(
+            obj.backTapCenter,
+            DEFAULT_STUDY_TAP_CONFIG.backTapCenter
+          ),
+          backTapRight: pickAction(
+            obj.backTapRight,
+            DEFAULT_STUDY_TAP_CONFIG.backTapRight
+          ),
+        };
+      })(),
     };
   }
 

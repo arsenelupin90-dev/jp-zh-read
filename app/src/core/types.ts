@@ -473,6 +473,14 @@ export interface StudySwipeConfig {
   backDown: StudySwipeAction;
 }
 
+export interface StudyTapConfig {
+  tapFrontToReveal: boolean;
+  tapBackEnabled: boolean;
+  backTapLeft: StudySwipeAction;
+  backTapCenter: StudySwipeAction;
+  backTapRight: StudySwipeAction;
+}
+
 export interface ReviewLog {
   id: string;
   cardId: string;
@@ -549,6 +557,7 @@ export interface AppSettings {
   defaultDeckIdJa: string;
   defaultDeckIdZh: string;
   studySwipeConfig: StudySwipeConfig;
+  studyTapConfig: StudyTapConfig;
 }
 
 export interface SyncedPackRecord {

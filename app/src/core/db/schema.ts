@@ -1,4 +1,4 @@
-import { AppSettings, StudySwipeConfig } from '../types';
+import { AppSettings, StudySwipeConfig, StudyTapConfig } from '../types';
 
 export const DEFAULT_DECK_IDS = {
   JAPANESE: 'deck_ja_default',
@@ -15,6 +15,14 @@ export const DEFAULT_STUDY_SWIPE_CONFIG: StudySwipeConfig = {
   backRight: 'good',
   backUp: 'easy',
   backDown: 'hard',
+};
+
+export const DEFAULT_STUDY_TAP_CONFIG: StudyTapConfig = {
+  tapFrontToReveal: true,
+  tapBackEnabled: false,
+  backTapLeft: 'again',
+  backTapCenter: 'good',
+  backTapRight: 'easy',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -35,6 +43,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultDeckIdJa: 'ask',
   defaultDeckIdZh: 'ask',
   studySwipeConfig: { ...DEFAULT_STUDY_SWIPE_CONFIG },
+  studyTapConfig: { ...DEFAULT_STUDY_TAP_CONFIG },
 };
 
 export const SCHEMA_SQL = `

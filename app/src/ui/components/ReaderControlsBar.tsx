@@ -12,7 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { HighlightMode, TTSPlayerState } from '../../core';
 import { radius, spacing, ThemeColors } from '../theme';
 
-const PICKER_TTS_SPEEDS = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5] as const;
+const PICKER_TTS_SPEEDS = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0] as const;
 const PICKER_FONT_SIZES = [15, 16, 18, 20, 22, 24, 26, 28] as const;
 
 interface ReaderControlsBarProps {

@@ -10,6 +10,7 @@ export {
   DEFAULT_DECK_IDS,
   DEFAULT_SETTINGS,
   DEFAULT_STUDY_SWIPE_CONFIG,
+  DEFAULT_STUDY_TAP_CONFIG,
 } from './db/schema';
 export { AppRepository } from './db/repository';
 export { createExpoSqliteAdapter, initializeAppDatabase } from './db/expoAdapter';
@@ -87,11 +88,18 @@ export {
   type GeminiAnalyzeParams,
 } from './analysis/sentenceAnalysisService';
 export { buildTitleSentence } from './analysis/titleTokenizer';
+export {
+  isTokenHighlighted,
+  findAdjacentInteractiveToken,
+  type SelectedTokenPos,
+} from './analysis/tokenNavigation';
 
 // TTS Service
 export {
   getVoiceLanguage,
   clampTtsRate,
+  resolveBestVoiceLanguage,
+  warmUpTts,
   speakWord,
   stopSpeech,
   SentenceTTSPlayer,

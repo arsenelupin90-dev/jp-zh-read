@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  GestureResponderEvent,
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,6 +19,7 @@ import type {
   StudyQueueStats,
   StudySwipeAction,
   StudySwipeConfig,
+  StudyTapConfig,
 } from '../../core';
 import { speakWord } from '../../core';
 import {
@@ -64,6 +67,15 @@ function buildSwipeHint(cfg: StudySwipeConfig | undefined, revealed: boolean): s
   return parts.length > 0 ? `Vuốt: ${parts.join(' · ')}` : '';
 }
 
+function buildTouchHint(cfg: StudyTapConfig | undefined, revealed: boolean): string {
+  if (!revealed) {
+    return cfg?.tapFrontToReveal !== false ? 'Chạm thẻ để lật đáp án' : '';
+  }
+  if (!cfg?.tapBackEnabled) return '';
+  const fmt = (act: StudySwipeAction) => SWIPE_ACTION_SHORT_LABELS[act] || 'Tắt';
+  return `Chạm: Trái ${fmt(cfg.backTapLeft)} · Giữa ${fmt(cfg.backTapCenter)} · Phải ${fmt(cfg.backTapRight)}`;
+}
+
 interface FlashcardViewProps {
   card: Card;
   stats: StudyQueueStats;
@@ -74,6 +86,7 @@ interface FlashcardViewProps {
   autoPlayFrontAudio?: boolean;
   autoPlayBackAudio?: boolean;
   swipeConfig?: StudySwipeConfig;
+  tapConfig?: StudyTapConfig;
   theme: ThemeColors;
   onReveal: () => void;
   onRate: (rating: ReviewRating) => void;
@@ -89,13 +102,19 @@ export function FlashcardView({
   autoPlayFrontAudio = false,
   autoPlayBackAudio = false,
   swipeConfig,
+  tapConfig,
   theme,
   onReveal,
   onRate,
 }: FlashcardViewProps) {
   const [showReadingHint, setShowReadingHint] = useState(showHintDefault);
+  const [overflows, setOverflows] = useState(false);
 
-  // Scroll tracking for full-container 4-way swipe gestures
+  // Scroll & card layout tracking for full-container 4-way swipe + touch zones
+  const scrollViewRef = useRef<ScrollView>(null);
+  const cardRef = useRef<View>(null);
+  const cardWidthRef = useRef(0);
+  const cardPageXRef = useRef<number | null>(null);
   const scrollOffsetRef = useRef(0);
   const touchStartScrollYRef = useRef(0);
   const viewportHeightRef = useRef(0);
@@ -211,9 +230,15 @@ export function FlashcardView({
   });
   swipeConfigRef.current = {
     enabled: Boolean(swipeConfig?.enabled),
-    hThreshold: 38,
-    vThreshold: 42,
-    dominanceRatio: 1.1,
+    thresholds: {
+      hThreshold: 26,
+      downThreshold: 38,
+      upThreshold: 38,
+      dominanceRatio: 1.05,
+      vDominanceRatio: 1.15,
+      maxCrossAxisForVertical: 75,
+    },
+    cooldownMs: 80,
     onTouchStart: () => {
       touchStartScrollYRef.current = scrollOffsetRef.current;
     },
@@ -223,21 +248,21 @@ export function FlashcardView({
       const absDy = Math.abs(dy);
 
       // Always capture horizontal swipes anywhere on the study screen
-      if (absDx > 14 && absDx > absDy * 1.15) return true;
+      if (absDx > 6 && absDx >= absDy) return true;
 
-      const overflows =
+      const doesOverflow =
         contentHeightRef.current > viewportHeightRef.current + 12;
-      if (!overflows) {
-        return absDy > 14 && absDy > absDx * 1.15;
+      if (!doesOverflow) {
+        return absDy > 6 && absDy > absDx * 1.15;
       }
       const startScrollY = touchStartScrollYRef.current;
-      if (dy > 14 && absDy > absDx * 1.15 && startScrollY <= 16) {
+      if (dy > 6 && absDy > absDx * 1.15 && startScrollY <= 16) {
         return true;
       }
       const canScrollDown =
         startScrollY <
         contentHeightRef.current - viewportHeightRef.current - 12;
-      if (dy < -14 && absDy > absDx * 1.15 && !canScrollDown) {
+      if (dy < -6 && absDy > absDx * 1.15 && !canScrollDown) {
         return true;
       }
       return false;
@@ -268,19 +293,68 @@ export function FlashcardView({
     createFullScreenSwipeController(() => swipeConfigRef.current)
   ).current;
 
+  useEffect(() => {
+    setShowReadingHint(showHintDefault);
+    scrollOffsetRef.current = 0;
+    touchStartScrollYRef.current = 0;
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    swipeController.reset();
+  }, [card.id, revealed, showHintDefault, swipeController]);
+
+  const updateOverflow = () => {
+    const next = contentHeightRef.current > viewportHeightRef.current + 12;
+    setOverflows((prev) => (prev === next ? prev : next));
+  };
+
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
   };
 
   const handleScrollLayout = (e: LayoutChangeEvent) => {
     viewportHeightRef.current = e.nativeEvent.layout.height;
+    updateOverflow();
   };
 
   const handleContentSizeChange = (_w: number, h: number) => {
     contentHeightRef.current = h;
+    updateOverflow();
+  };
+
+  const handleCardLayout = (e: LayoutChangeEvent) => {
+    cardWidthRef.current = e.nativeEvent.layout.width;
+    cardRef.current?.measureInWindow?.((x, _y, width) => {
+      if (Number.isFinite(x)) cardPageXRef.current = x;
+      if (Number.isFinite(width) && width > 0) cardWidthRef.current = width;
+    });
+  };
+
+  const handleCardTap = (e: GestureResponderEvent) => {
+    if (swipeController.wasSwipeHandled()) return;
+    if (!revealed) {
+      if (tapConfig?.tapFrontToReveal !== false) {
+        onReveal();
+      }
+      return;
+    }
+    if (tapConfig?.tapBackEnabled) {
+      const x =
+        cardPageXRef.current !== null &&
+        typeof e.nativeEvent.pageX === 'number'
+          ? e.nativeEvent.pageX - cardPageXRef.current
+          : e.nativeEvent.locationX;
+      const w = Math.max(1, cardWidthRef.current);
+      if (x < w / 3) {
+        executeSwipeAction(tapConfig.backTapLeft);
+      } else if (x < (w * 2) / 3) {
+        executeSwipeAction(tapConfig.backTapCenter);
+      } else {
+        executeSwipeAction(tapConfig.backTapRight);
+      }
+    }
   };
 
   const swipeHintText = buildSwipeHint(swipeConfig, revealed);
+  const touchHintText = buildTouchHint(tapConfig, revealed);
 
   return (
     <View
@@ -325,15 +399,22 @@ export function FlashcardView({
 
       {/* Card Body */}
       <ScrollView
+        ref={scrollViewRef}
         style={styles.cardScroll}
         contentContainerStyle={styles.cardScrollContent}
         showsVerticalScrollIndicator={false}
+        scrollEnabled={overflows}
+        overScrollMode="never"
+        bounces={false}
         scrollEventThrottle={16}
         onScroll={handleScroll}
         onLayout={handleScrollLayout}
         onContentSizeChange={handleContentSizeChange}
       >
-        <View
+        <Pressable
+          ref={cardRef}
+          onLayout={handleCardLayout}
+          onPress={handleCardTap}
           style={[
             styles.card,
             {
@@ -566,7 +647,7 @@ export function FlashcardView({
               ) : null}
             </View>
           ) : null}
-        </View>
+        </Pressable>
       </ScrollView>
 
       {/* Bottom Action Area */}
@@ -579,6 +660,14 @@ export function FlashcardView({
           },
         ]}
       >
+        {touchHintText ? (
+          <Text
+            numberOfLines={1}
+            style={[styles.swipeHintText, { color: theme.textMuted }]}
+          >
+            {touchHintText}
+          </Text>
+        ) : null}
         {swipeHintText ? (
           <Text
             numberOfLines={1}

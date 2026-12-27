@@ -160,11 +160,11 @@ export const WordPopupModal = React.memo(function WordPopupModal({
     enabled: visible && Boolean(context),
     thresholds: {
       hThreshold: 28,
-      downThreshold: 46,
-      upThreshold: 68,
-      dominanceRatio: 1.1,
-      vDominanceRatio: 1.6,
-      maxCrossAxisForVertical: 46,
+      upThreshold: 40,
+      downThreshold: 40,
+      dominanceRatio: 1.05,
+      vDominanceRatio: 1.15,
+      maxCrossAxisForVertical: 80,
     },
     onTouchStart: () => {
       touchStartScrollYRef.current = scrollOffsetRef.current;
@@ -194,9 +194,9 @@ export const WordPopupModal = React.memo(function WordPopupModal({
       return false;
     },
     onSwipe: (direction) => {
-      if (direction === 'left') {
+      if (direction === 'right') {
         if (canPrevWord !== false) onPrevWord?.();
-      } else if (direction === 'right') {
+      } else if (direction === 'left') {
         if (canNextWord !== false) onNextWord?.();
       } else if (direction === 'up') {
         if (!showDeckPicker) {
@@ -257,6 +257,7 @@ export const WordPopupModal = React.memo(function WordPopupModal({
   const levelColors = getLevelBadgeColors(theme, level);
 
   const handleSpeak = async () => {
+    if (swipeController.wasSwipeHandled()) return;
     setSpeaking(true);
     try {
       await speakWord(lemma || displayWord, context.script, ttsRate);
@@ -270,105 +271,8 @@ export const WordPopupModal = React.memo(function WordPopupModal({
     Boolean(simplified || traditional) &&
     simplified !== traditional;
 
-  return (
-    <View
-      {...swipeController.panResponder.panHandlers}
-      {...swipeController.touchHandlers}
-      style={[styles.overlay, { backgroundColor: theme.backdrop }]}
-    >
-      <View
-        style={styles.dismissArea}
-        onTouchStart={handleBackdropTouchStart}
-      >
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPressIn={handleBackdropTouchStart}
-          onPress={() => {
-            if (!swipeController.wasSwipeHandled()) {
-              onClose();
-            }
-          }}
-        />
-      </View>
-      <View
-        style={[
-          styles.sheet,
-          {
-            backgroundColor: theme.surfaceElevated,
-            borderColor: theme.border,
-            maxHeight: Math.round(windowHeight * 0.82),
-            paddingBottom: Math.max(spacing.lg, insets.bottom + spacing.xs),
-          },
-        ]}
-      >
-        <View onTouchStart={handleChromeTouchStart} style={styles.chromeArea}>
-            <View style={[styles.handle, { backgroundColor: theme.border }]} />
-
-            {/* Compact navigation + 4-way swipe hint */}
-            <View style={styles.navHintRow}>
-              {onPrevWord ? (
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  disabled={canPrevWord === false}
-                  onPress={onPrevWord}
-                  hitSlop={8}
-                  style={[
-                    styles.navArrowBtn,
-                    {
-                      backgroundColor: theme.surfaceAlt,
-                      opacity: canPrevWord === false ? 0.35 : 1,
-                    },
-                  ]}
-                  accessibilityLabel="Từ bên trái"
-                >
-                  <Text style={[styles.navArrowText, { color: theme.text }]}>
-                    ‹
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.navArrowSpacer} />
-              )}
-
-              <Text
-                numberOfLines={1}
-                style={[styles.gestureHintText, { color: theme.textMuted }]}
-              >
-                Vuốt ←/→ chuyển từ · ↑ thêm thẻ · ↓ đóng
-              </Text>
-
-              {onNextWord ? (
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  disabled={canNextWord === false}
-                  onPress={onNextWord}
-                  hitSlop={8}
-                  style={[
-                    styles.navArrowBtn,
-                    {
-                      backgroundColor: theme.surfaceAlt,
-                      opacity: canNextWord === false ? 0.35 : 1,
-                    },
-                  ]}
-                  accessibilityLabel="Từ bên phải"
-                >
-                  <Text style={[styles.navArrowText, { color: theme.text }]}>
-                    ›
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.navArrowSpacer} />
-              )}
-            </View>
-          </View>
-
-          <ScrollView
-            style={styles.scrollView}
-            scrollEnabled={showDeckPicker}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
-            scrollEventThrottle={16}
-            onScroll={handleScroll}
-          >
+  const bodyContent = (
+    <>
             {/* Header row: Word + Audio + Close */}
             <View style={styles.headerRow}>
               <View style={styles.wordBlock}>
@@ -437,7 +341,9 @@ export const WordPopupModal = React.memo(function WordPopupModal({
                 </TouchableOpacity>
                 <TouchableOpacity
                   activeOpacity={0.75}
-                  onPress={onClose}
+                  onPress={() => {
+                    if (!swipeController.wasSwipeHandled()) onClose();
+                  }}
                   style={[styles.iconBtn, { backgroundColor: theme.surfaceAlt }]}
                   accessibilityLabel="Đóng"
                 >
@@ -549,7 +455,11 @@ export const WordPopupModal = React.memo(function WordPopupModal({
                         key={deck.id}
                         activeOpacity={0.75}
                         disabled={isAdding}
-                        onPress={() => handlePickDeck(deck)}
+                        onPress={() => {
+                          if (!swipeController.wasSwipeHandled()) {
+                            void handlePickDeck(deck);
+                          }
+                        }}
                         style={[
                           styles.deckItem,
                           {
@@ -601,7 +511,11 @@ export const WordPopupModal = React.memo(function WordPopupModal({
                     <TouchableOpacity
                       activeOpacity={0.85}
                       disabled={isAddingAuto}
-                      onPress={() => void handlePickDeck(autoDeck)}
+                      onPress={() => {
+                        if (!swipeController.wasSwipeHandled()) {
+                          void handlePickDeck(autoDeck);
+                        }
+                      }}
                       style={[
                         styles.addFlashcardBtn,
                         { backgroundColor: theme.primary, flex: 1 },
@@ -624,7 +538,11 @@ export const WordPopupModal = React.memo(function WordPopupModal({
                     </TouchableOpacity>
                     <TouchableOpacity
                       activeOpacity={0.75}
-                      onPress={() => setShowDeckPicker(true)}
+                      onPress={() => {
+                        if (!swipeController.wasSwipeHandled()) {
+                          setShowDeckPicker(true);
+                        }
+                      }}
                       style={[
                         styles.switchDeckBtn,
                         {
@@ -654,7 +572,11 @@ export const WordPopupModal = React.memo(function WordPopupModal({
               return (
                 <TouchableOpacity
                   activeOpacity={0.85}
-                  onPress={() => setShowDeckPicker(true)}
+                  onPress={() => {
+                    if (!swipeController.wasSwipeHandled()) {
+                      setShowDeckPicker(true);
+                    }
+                  }}
                   style={[styles.addFlashcardBtn, { backgroundColor: theme.primary }]}
                 >
                   <Ionicons name="add" size={20} color={theme.primaryText} />
@@ -666,9 +588,123 @@ export const WordPopupModal = React.memo(function WordPopupModal({
                 </TouchableOpacity>
               );
             })()}
-          </ScrollView>
-        </View>
+    </>
+  );
+
+  return (
+    <View
+      {...swipeController.panResponder.panHandlers}
+      {...swipeController.touchHandlers}
+      style={[styles.overlay, { backgroundColor: theme.backdrop }]}
+    >
+      <View
+        style={styles.dismissArea}
+        onTouchStart={handleBackdropTouchStart}
+      >
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPressIn={handleBackdropTouchStart}
+          onPress={() => {
+            if (!swipeController.wasSwipeHandled()) {
+              onClose();
+            }
+          }}
+        />
       </View>
+      <View
+        style={[
+          styles.sheet,
+          {
+            backgroundColor: theme.surfaceElevated,
+            borderColor: theme.border,
+            maxHeight: Math.round(windowHeight * 0.82),
+            paddingBottom: Math.max(spacing.lg, insets.bottom + spacing.xs),
+          },
+        ]}
+      >
+        <View onTouchStart={handleChromeTouchStart} style={styles.chromeArea}>
+          <View style={[styles.handle, { backgroundColor: theme.border }]} />
+
+          {/* Compact navigation + 4-way swipe hint */}
+          <View style={styles.navHintRow}>
+            {onPrevWord ? (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                disabled={canPrevWord === false}
+                onPress={() => {
+                  if (!swipeController.wasSwipeHandled()) onPrevWord();
+                }}
+                hitSlop={8}
+                style={[
+                  styles.navArrowBtn,
+                  {
+                    backgroundColor: theme.surfaceAlt,
+                    opacity: canPrevWord === false ? 0.35 : 1,
+                  },
+                ]}
+                accessibilityLabel="Từ trước"
+              >
+                <Text style={[styles.navArrowText, { color: theme.text }]}>
+                  ‹
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.navArrowSpacer} />
+            )}
+
+            <Text
+              numberOfLines={1}
+              style={[styles.gestureHintText, { color: theme.textMuted }]}
+            >
+              Vuốt ← từ sau · → từ trước · ↑ thêm thẻ · ↓ đóng
+            </Text>
+
+            {onNextWord ? (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                disabled={canNextWord === false}
+                onPress={() => {
+                  if (!swipeController.wasSwipeHandled()) onNextWord();
+                }}
+                hitSlop={8}
+                style={[
+                  styles.navArrowBtn,
+                  {
+                    backgroundColor: theme.surfaceAlt,
+                    opacity: canNextWord === false ? 0.35 : 1,
+                  },
+                ]}
+                accessibilityLabel="Từ sau"
+              >
+                <Text style={[styles.navArrowText, { color: theme.text }]}>
+                  ›
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.navArrowSpacer} />
+            )}
+          </View>
+        </View>
+
+        {showDeckPicker ? (
+          <ScrollView
+            style={styles.scrollView}
+            overScrollMode="never"
+            bounces={false}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+            scrollEventThrottle={16}
+            onScroll={handleScroll}
+          >
+            {bodyContent}
+          </ScrollView>
+        ) : (
+          <View style={[styles.scrollView, styles.scrollContent]}>
+            {bodyContent}
+          </View>
+        )}
+      </View>
+    </View>
   );
 });
 

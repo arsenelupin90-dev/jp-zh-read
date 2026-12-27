@@ -1,10 +1,18 @@
 import {
   clampTtsRate,
   getVoiceLanguage,
+  resolveBestVoiceLanguage,
   SentenceTTSPlayer,
 } from '../tts/ttsService';
 
 describe('TTS Service', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.dontMock('expo-speech');
+    jest.resetModules();
+    jest.restoreAllMocks();
+  });
+
   test('maps scripts and languages to native TTS locale tags', () => {
     expect(getVoiceLanguage('ja')).toBe('ja-JP');
     expect(getVoiceLanguage('zh')).toBe('zh-CN');
@@ -12,11 +20,197 @@ describe('TTS Service', () => {
     expect(getVoiceLanguage('zh-Hant')).toBe('zh-TW');
   });
 
-  test('clamps speech rate to [0.5, 1.5]', () => {
+  test('clamps speech rate to [0.5, 2.0]', () => {
     expect(clampTtsRate(0.1)).toBe(0.5);
     expect(clampTtsRate(1.0)).toBe(1.0);
-    expect(clampTtsRate(2.5)).toBe(1.5);
+    expect(clampTtsRate(2.0)).toBe(2.0);
+    expect(clampTtsRate(2.5)).toBe(2.0);
     expect(clampTtsRate(Number.NaN)).toBe(0.9);
+  });
+
+  test('resolveBestVoiceLanguage handles exact match, underscore normalization, regional fallback, base fallback, and empty list', () => {
+    // Exact match
+    expect(
+      resolveBestVoiceLanguage('zh-TW', [
+        { language: 'zh-CN' },
+        { language: 'zh-TW' },
+      ])
+    ).toBe('zh-TW');
+
+    // Underscore normalization (exact & fallback)
+    expect(
+      resolveBestVoiceLanguage('ja-JP', [{ language: 'ja_JP' }])
+    ).toBe('ja-JP');
+    expect(
+      resolveBestVoiceLanguage('zh-TW', [{ language: 'zh_CN' }])
+    ).toBe('zh-CN');
+
+    // Regional fallback
+    expect(
+      resolveBestVoiceLanguage('zh-TW', [{ language: 'zh-CN' }])
+    ).toBe('zh-CN');
+
+    // Base language fallback
+    expect(
+      resolveBestVoiceLanguage('ja-JP', [{ language: 'ja' }])
+    ).toBe('ja');
+
+    // Empty list returns requestedTag
+    expect(resolveBestVoiceLanguage('zh-TW', [])).toBe('zh-TW');
+    expect(resolveBestVoiceLanguage('ja-JP', [])).toBe('ja-JP');
+  });
+
+  test('warmUpTts is a safe no-op when expo-speech is missing or throws, and caches non-empty voice list when available', async () => {
+    // Case 1: expo-speech missing
+    jest.resetModules();
+    jest.doMock('expo-speech', () => {
+      throw new Error('Cannot find module expo-speech');
+    });
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const missingMod = require('../tts/ttsService') as typeof import('../tts/ttsService');
+    await expect(missingMod.warmUpTts()).resolves.toBeUndefined();
+
+    // Case 2: getAvailableVoicesAsync throws/rejects
+    jest.resetModules();
+    jest.doMock('expo-speech', () => ({
+      speak: jest.fn(),
+      stop: jest.fn(() => Promise.resolve()),
+      getAvailableVoicesAsync: jest.fn(() =>
+        Promise.reject(new Error('TTS engine unavailable'))
+      ),
+    }));
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const throwingMod = require('../tts/ttsService') as typeof import('../tts/ttsService');
+    await expect(throwingMod.warmUpTts()).resolves.toBeUndefined();
+
+    // Case 3: caches non-empty voice list and reuses it in speakWord
+    const getVoicesMock = jest.fn(() =>
+      Promise.resolve([{ language: 'zh_CN', identifier: 'zh-cn-1' }])
+    );
+    const speakMock = jest.fn((_text: string, opts?: { onDone?: () => void }) => {
+      opts?.onDone?.();
+    });
+    const isSpeakingMock = jest.fn(() => Promise.resolve(false));
+    jest.resetModules();
+    jest.doMock('expo-speech', () => ({
+      speak: speakMock,
+      stop: jest.fn(() => Promise.resolve()),
+      isSpeakingAsync: isSpeakingMock,
+      getAvailableVoicesAsync: getVoicesMock,
+    }));
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const cachedMod = require('../tts/ttsService') as typeof import('../tts/ttsService');
+
+    await cachedMod.warmUpTts();
+    expect(getVoicesMock).toHaveBeenCalledTimes(1);
+
+    await cachedMod.speakWord('你好', 'zh-Hant', 1.0);
+    // Reused cached voice list (did not re-fetch) and resolved zh-TW -> zh-CN
+    expect(getVoicesMock).toHaveBeenCalledTimes(1);
+    expect(speakMock).toHaveBeenCalledWith(
+      '你好',
+      expect.objectContaining({ language: 'zh-CN', rate: 1.0 })
+    );
+  });
+
+  test('speakWord performs cold-start 1x retry when onStart does not fire within 1200ms', async () => {
+    jest.useFakeTimers();
+    try {
+      const capturedOpts: Array<{
+        onStart?: () => void;
+        onDone?: () => void;
+      }> = [];
+      const speakMock = jest.fn(
+        (
+          _text: string,
+          opts?: { onStart?: () => void; onDone?: () => void }
+        ) => {
+          capturedOpts.push(opts ?? {});
+        }
+      );
+      const getVoicesMock = jest.fn(() =>
+        Promise.resolve([{ language: 'ja-JP' }])
+      );
+      const isSpeakingMock = jest.fn(() => Promise.resolve(false));
+      const stopMock = jest.fn(() => Promise.resolve());
+
+      jest.resetModules();
+      jest.doMock('expo-speech', () => ({
+        speak: speakMock,
+        stop: stopMock,
+        isSpeakingAsync: isSpeakingMock,
+        getAvailableVoicesAsync: getVoicesMock,
+      }));
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const iso = require('../tts/ttsService') as typeof import('../tts/ttsService');
+
+      const flushMicrotasks = async (count = 8) => {
+        for (let i = 0; i < count; i++) {
+          await Promise.resolve();
+        }
+      };
+
+      const speakPromise = iso.speakWord('東京', 'ja', 1.0);
+      await flushMicrotasks();
+
+      expect(speakMock).toHaveBeenCalledTimes(1);
+
+      // Still before 1200ms watchdog -> no retry yet
+      jest.advanceTimersByTime(1199);
+      await flushMicrotasks();
+      expect(speakMock).toHaveBeenCalledTimes(1);
+
+      // At 1200ms -> 1x retry fires
+      jest.advanceTimersByTime(1);
+      await flushMicrotasks();
+      expect(speakMock).toHaveBeenCalledTimes(2);
+
+      // Further time before safety timeout does NOT trigger a 2nd retry
+      jest.advanceTimersByTime(4000);
+      await flushMicrotasks();
+      expect(speakMock).toHaveBeenCalledTimes(2);
+
+      // Completing the retried utterance resolves cleanly with zero open timers
+      capturedOpts[1].onStart?.();
+      capturedOpts[1].onDone?.();
+      await speakPromise;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('stopSpeech only calls speech.stop() when isSpeakingAsync() resolves true', async () => {
+    jest.useFakeTimers();
+    try {
+      const stopMock = jest.fn(() => Promise.resolve());
+      const isSpeakingMock = jest.fn(() => Promise.resolve(false));
+
+      jest.resetModules();
+      jest.doMock('expo-speech', () => ({
+        speak: jest.fn(),
+        stop: stopMock,
+        isSpeakingAsync: isSpeakingMock,
+      }));
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const iso = require('../tts/ttsService') as typeof import('../tts/ttsService');
+
+      // Not speaking -> stop() must NOT be called
+      await iso.stopSpeech();
+      expect(isSpeakingMock).toHaveBeenCalledTimes(1);
+      expect(stopMock).not.toHaveBeenCalled();
+
+      // Speaking -> stop() IS called and settles cleanly
+      isSpeakingMock.mockResolvedValueOnce(true);
+      const stopPromise = iso.stopSpeech();
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.advanceTimersByTime(50);
+      await stopPromise;
+      expect(isSpeakingMock).toHaveBeenCalledTimes(2);
+      expect(stopMock).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('SentenceTTSPlayer tracks sentence index on next/prev/jumpTo/stop', () => {

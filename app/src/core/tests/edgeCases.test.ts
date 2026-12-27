@@ -26,10 +26,27 @@ import {
   stepScrollHeader,
 } from '../../ui/gestures/scrollHeader';
 import { buildTitleSentence } from '../analysis/titleTokenizer';
-import { buildTitleSentence as buildTitleSentenceFromIndex } from '../index';
+import {
+  findAdjacentInteractiveToken,
+  isTokenHighlighted,
+} from '../analysis/tokenNavigation';
+import {
+  buildTitleSentence as buildTitleSentenceFromIndex,
+  DEFAULT_STUDY_TAP_CONFIG,
+  findAdjacentInteractiveToken as findAdjacentInteractiveTokenFromIndex,
+  isTokenHighlighted as isTokenHighlightedFromIndex,
+} from '../index';
 import { InMemoryDatabaseAdapter } from '../db/inMemoryAdapter';
 import { AppRepository } from '../db/repository';
-import type { Article, BookPack, ContentPack, VocabEntry } from '../types';
+import type {
+  Article,
+  BookPack,
+  ContentPack,
+  Paragraph,
+  Sentence,
+  StudyTapConfig,
+  VocabEntry,
+} from '../types';
 
 const SENTENCE_MODAL_THRESHOLDS: SwipeThresholds = {
   hThreshold: 34,
@@ -100,6 +117,10 @@ function getPanHandlers(
       g: PanResponderGestureState
     ) => boolean;
     onPanResponderGrant: (
+      e: GestureResponderEvent,
+      g: PanResponderGestureState
+    ) => void;
+    onPanResponderMove: (
       e: GestureResponderEvent,
       g: PanResponderGestureState
     ) => void;
@@ -225,7 +246,7 @@ describe('A. Swipe Gesture Adversarial Suite', () => {
     expect(classifySwipe(10, 60, SENTENCE_MODAL_THRESHOLDS)).toBe('down');
   });
 
-  test('mixed-origin delta regression uses ONE coherent single-origin vector', () => {
+  test('mixed-origin delta regression uses ONE coherent single-origin vector (larger Math.hypot)', () => {
     const calls: Array<{ dir: SwipeDirection; dx: number; dy: number }> = [];
     const ctrl = createFullScreenSwipeController({
       thresholds: SENTENCE_MODAL_THRESHOLDS,
@@ -233,19 +254,19 @@ describe('A. Swipe Gesture Adversarial Suite', () => {
     });
     const h = getPanHandlers(ctrl);
 
-    // Raw vector is (+60, +5) = right; gestureState offset is (10, -90) = up
+    // Raw vector is (+60, +5) (hypot ~60.2); gestureState is (10, -90) (hypot ~90.6) -> picks coherent gestureState
     ctrl.touchHandlers.onTouchStart(makeTouchEvent(100, 200));
     ctrl.touchHandlers.onTouchMove(makeTouchEvent(160, 205));
     h.onPanResponderRelease(makeTouchEvent(160, 205), makeGestureState(10, -90));
 
-    expect(calls).toEqual([{ dir: 'right', dx: 60, dy: 5 }]);
+    expect(calls).toEqual([{ dir: 'up', dx: 10, dy: -90 }]);
 
-    // Reverse case: raw vector is (-50, -10) = left; gestureState says (0, -100) = up
+    // Reverse case: raw vector is (-50, -10) (hypot ~51.0); gestureState is (0, -100) (hypot 100) -> picks coherent gestureState
     ctrl.touchHandlers.onTouchStart(makeTouchEvent(200, 300));
     ctrl.touchHandlers.onTouchMove(makeTouchEvent(150, 290));
     h.onPanResponderRelease(makeTouchEvent(150, 290), makeGestureState(0, -100));
 
-    expect(calls[1]).toEqual({ dir: 'left', dx: -50, dy: -10 });
+    expect(calls[1]).toEqual({ dir: 'up', dx: 0, dy: -100 });
   });
 
   test('stale gesture (> 1200ms) is safely ignored', () => {
@@ -486,6 +507,81 @@ describe('A. Swipe Gesture Adversarial Suite', () => {
 
     // Downward swipe cleanly resolves to down
     expect(classifySwipe(15, 52, threeWayThresholds)).toBe('down');
+  });
+
+  test('onPanResponderMove updates raw coords and resolveDelta picks larger coherent vector by Math.hypot without axis mixing', () => {
+    const calls: Array<{ dir: SwipeDirection; dx: number; dy: number }> = [];
+    const ctrl = createFullScreenSwipeController({
+      thresholds: {
+        hThreshold: 28,
+        upThreshold: 40,
+        downThreshold: 40,
+        dominanceRatio: 1.05,
+        vDominanceRatio: 1.15,
+        maxCrossAxisForVertical: 80,
+      },
+      onSwipe: (dir, dx, dy) => calls.push({ dir, dx, dy }),
+    });
+    const h = getPanHandlers(ctrl);
+    const noCoordsEvent = { nativeEvent: {} } as unknown as GestureResponderEvent;
+
+    // Case 1: onTouchMove stops bubbling after capture; onPanResponderMove updates raw to (8, 50) (hypot ~50.6)
+    // gestureState is (-40, 5) (hypot ~40.3). Must pick coherent raw (8, 50) -> 'down', NEVER mix axes.
+    ctrl.touchHandlers.onTouchStart(makeTouchEvent(200, 300, { identifier: 1 }));
+    h.onPanResponderGrant(
+      makeTouchEvent(200, 300, { identifier: 1 }),
+      makeGestureState(0, 0)
+    );
+    h.onPanResponderMove(
+      makeTouchEvent(208, 350, { identifier: 1 }),
+      makeGestureState(-10, 5)
+    );
+    h.onPanResponderRelease(noCoordsEvent, makeGestureState(-40, 5));
+    expect(calls[0]).toEqual({ dir: 'down', dx: 8, dy: 50 });
+
+    // Case 2: gestureState vector (-5, 60) (hypot ~60.2) is larger than raw (10, 5) (hypot ~11.2)
+    // Must pick coherent gestureState (-5, 60) -> 'down', NEVER mix rawDx=10 with gdy=60.
+    ctrl.touchHandlers.onTouchStart(makeTouchEvent(200, 300, { identifier: 2 }));
+    h.onPanResponderGrant(
+      makeTouchEvent(200, 300, { identifier: 2 }),
+      makeGestureState(0, 0)
+    );
+    h.onPanResponderMove(
+      makeTouchEvent(210, 305, { identifier: 2 }),
+      makeGestureState(10, 5)
+    );
+    h.onPanResponderRelease(noCoordsEvent, makeGestureState(-5, 60));
+    expect(calls[1]).toEqual({ dir: 'down', dx: -5, dy: 60 });
+  });
+
+  test('WordPopupModal relaxed thresholds classify arcs cleanly', () => {
+    const wordPopupThresholds: SwipeThresholds = {
+      hThreshold: 28,
+      upThreshold: 40,
+      downThreshold: 40,
+      dominanceRatio: 1.05,
+      vDominanceRatio: 1.15,
+      maxCrossAxisForVertical: 80,
+    };
+
+    expect(classifySwipe(15, -45, wordPopupThresholds)).toBe('up');
+    expect(classifySwipe(12, 44, wordPopupThresholds)).toBe('down');
+    expect(classifySwipe(-32, -20, wordPopupThresholds)).toBe('left');
+    expect(classifySwipe(32, -20, wordPopupThresholds)).toBe('right');
+  });
+
+  test('SentenceAnalysisModal relaxed thresholds allow easy downward close and disable swipe-up', () => {
+    const sentenceRelaxedThresholds: SwipeThresholds = {
+      hThreshold: 26,
+      downThreshold: 38,
+      upThreshold: Number.POSITIVE_INFINITY,
+      dominanceRatio: 1.0,
+      vDominanceRatio: 1.15,
+      maxCrossAxisForVertical: 85,
+    };
+
+    expect(classifySwipe(18, 42, sentenceRelaxedThresholds)).toBe('down');
+    expect(classifySwipe(0, -180, sentenceRelaxedThresholds)).toBeNull();
   });
 });
 
@@ -1106,5 +1202,270 @@ describe('D. Repository paragraph_count + 120-Date News Filtering Suite', () => 
 
     const newsDates = await repo.getAvailableArticleDates();
     expect(newsDates).toEqual(['2026-12-20']);
+  });
+});
+
+// ============================================================
+// E. Token Navigation Highlight Filtering Suite
+// ============================================================
+
+describe('E. Token Navigation Highlight Filtering Suite', () => {
+  test('isTokenHighlighted and findAdjacentInteractiveToken are exported from core barrel index.ts', () => {
+    expect(isTokenHighlightedFromIndex).toBe(isTokenHighlighted);
+    expect(findAdjacentInteractiveTokenFromIndex).toBe(
+      findAdjacentInteractiveToken
+    );
+  });
+
+  test('highlightMode = level with only HSK3 + HSK4 enabled skips all other words across title and body', () => {
+    const hiddenLevels = new Set([
+      'HSK1',
+      'HSK2',
+      'HSK5',
+      'HSK6',
+      'HSK7-9',
+      'other',
+    ]);
+
+    const titleSentence: Sentence = {
+      index: -1,
+      text: '我们发展人工智能。',
+      translation_vi: 'Chúng tôi phát triển AI.',
+      tokens: [
+        { s: '我们', l: '我们', r: 'wǒ men', p: false, lvl: 'HSK1', vid: 'zh:我们' },
+        { s: '发展', l: '发展', r: 'fā zhǎn', p: false, lvl: 'HSK3', vid: 'zh:发展' },
+        { s: '人工智能', l: '人工智能', r: 'rén gōng zhì néng', p: false, lvl: 'HSK5', vid: 'zh:人工智能' },
+        { s: '。', l: '。', r: '', p: true, lvl: null, vid: null },
+      ],
+    };
+
+    const paragraphs: Paragraph[] = [
+      {
+        index: 0,
+        text: '经济变化很快。',
+        translation_vi: 'Kinh tế thay đổi rất nhanh.',
+        sentences: [
+          {
+            index: 0,
+            text: '经济变化很快。',
+            translation_vi: 'Kinh tế thay đổi rất nhanh.',
+            tokens: [
+              { s: '经济', l: '经济', r: 'jīng jì', p: false, lvl: 'HSK4', vid: 'zh:经济' },
+              { s: '很', l: '很', r: 'hěn', p: false, lvl: 'HSK1', vid: 'zh:很' },
+              { s: '。', l: '。', r: '', p: true, lvl: null, vid: null },
+              { s: '专有名词', l: '专有名词', r: '', p: false, lvl: null, vid: null },
+              { s: '变化', l: '变化', r: 'biàn huà', p: false, lvl: 'HSK3', vid: 'zh:变化' },
+            ],
+          },
+        ],
+      },
+      {
+        index: 1,
+        text: '专家研究。',
+        translation_vi: 'Chuyên gia nghiên cứu.',
+        sentences: [
+          {
+            index: 0,
+            text: '专家研究。',
+            translation_vi: 'Chuyên gia nghiên cứu.',
+            tokens: [
+              { s: '专家', l: '专家', r: 'zhuān jiā', p: false, lvl: 'HSK6', vid: 'zh:专家' },
+              { s: '研究', l: '研究', r: 'yán jiū', p: false, lvl: 'HSK4', vid: 'zh:研究' },
+              { s: '。', l: '。', r: '', p: true, lvl: null, vid: null },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const filter = (tok: Sentence['tokens'][number]) =>
+      isTokenHighlighted(tok, 'level', hiddenLevels);
+
+    // Direct isTokenHighlighted checks
+    expect(filter(titleSentence.tokens[0])).toBe(false); // HSK1
+    expect(filter(titleSentence.tokens[1])).toBe(true); // HSK3
+    expect(filter(titleSentence.tokens[2])).toBe(false); // HSK5
+    expect(filter(titleSentence.tokens[3])).toBe(false); // punctuation
+    expect(filter(paragraphs[0].sentences[0].tokens[3])).toBe(false); // non-level CJK ('other')
+
+    // Forward walk from start of title: 发展 (title) -> 经济 (p0) -> 变化 (p0) -> 研究 (p1) -> null
+    const visitedForward: string[] = [];
+    let cur = findAdjacentInteractiveToken(
+      paragraphs,
+      { paraListIdx: -1, sentIdx: 0, tokIdx: 0, tokenKey: 'title:0' },
+      1,
+      titleSentence,
+      filter
+    );
+    expect(cur?.pos.tokenKey).toBe('title:1');
+    while (cur) {
+      visitedForward.push(cur.token.s);
+      cur = findAdjacentInteractiveToken(
+        paragraphs,
+        cur.pos,
+        1,
+        titleSentence,
+        filter
+      );
+    }
+    expect(visitedForward).toEqual(['发展', '经济', '变化', '研究']);
+
+    // Backward walk from 研究 (p1:0:1) crosses back into body and title
+    const visitedBackward: string[] = [];
+    let prev = findAdjacentInteractiveToken(
+      paragraphs,
+      { paraListIdx: 1, sentIdx: 0, tokIdx: 1, tokenKey: '1:0:1' },
+      -1,
+      titleSentence,
+      filter
+    );
+    while (prev) {
+      visitedBackward.push(prev.token.s);
+      prev = findAdjacentInteractiveToken(
+        paragraphs,
+        prev.pos,
+        -1,
+        titleSentence,
+        filter
+      );
+    }
+    expect(visitedBackward).toEqual(['变化', '经济', '发展']);
+  });
+
+  test('highlightMode = off visits all interactive words and skips punctuation', () => {
+    const hiddenLevels = new Set(['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6', 'HSK7-9', 'other']);
+    const titleSentence: Sentence = {
+      index: -1,
+      text: '你好，世界！',
+      translation_vi: 'Xin chào thế giới!',
+      tokens: [
+        { s: '你好', l: '你好', r: 'nǐ hǎo', p: false, lvl: 'HSK1', vid: null },
+        { s: '，', l: '，', r: '', p: true, lvl: null, vid: null },
+        { s: '世界', l: '世界', r: 'shì jiè', p: false, lvl: 'HSK2', vid: null },
+        { s: '！', l: '！', r: '', p: true, lvl: null, vid: null },
+      ],
+    };
+    const paragraphs: Paragraph[] = [
+      {
+        index: 0,
+        text: '测试。',
+        translation_vi: 'Kiểm tra.',
+        sentences: [
+          {
+            index: 0,
+            text: '测试。',
+            translation_vi: 'Kiểm tra.',
+            tokens: [
+              { s: ' ', l: ' ', r: '', p: false, lvl: null, vid: null },
+              { s: '测试', l: '测试', r: 'cè shì', p: false, lvl: 'HSK5', vid: null },
+              { s: '。', l: '。', r: '', p: true, lvl: null, vid: null },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const filter = (tok: Sentence['tokens'][number]) =>
+      isTokenHighlighted(tok, 'off', hiddenLevels);
+
+    const forward: string[] = [];
+    let cur = findAdjacentInteractiveToken(
+      paragraphs,
+      { paraListIdx: -1, sentIdx: 0, tokIdx: -1, tokenKey: 'title:-1' },
+      1,
+      titleSentence,
+      filter
+    );
+    while (cur) {
+      forward.push(cur.token.s);
+      cur = findAdjacentInteractiveToken(
+        paragraphs,
+        cur.pos,
+        1,
+        titleSentence,
+        filter
+      );
+    }
+    expect(forward).toEqual(['你好', '世界', '测试']);
+  });
+});
+
+// ============================================================
+// F. StudyTapConfig Persistence Suite
+// ============================================================
+
+describe('F. StudyTapConfig Persistence Suite', () => {
+  let db: InMemoryDatabaseAdapter;
+  let repo: AppRepository;
+
+  beforeEach(async () => {
+    db = await InMemoryDatabaseAdapter.create();
+    repo = new AppRepository(db);
+    await repo.initialize();
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  test('getSettings() defaults match DEFAULT_STUDY_TAP_CONFIG', async () => {
+    const settings = await repo.getSettings();
+    expect(settings.studyTapConfig).toEqual(DEFAULT_STUDY_TAP_CONFIG);
+  });
+
+  test('updateSettings() roundtrips custom StudyTapConfig', async () => {
+    const custom: StudyTapConfig = {
+      tapFrontToReveal: false,
+      tapBackEnabled: true,
+      backTapLeft: 'hard',
+      backTapCenter: 'speak',
+      backTapRight: 'good',
+    };
+    const updated = await repo.updateSettings({ studyTapConfig: custom });
+    expect(updated.studyTapConfig).toEqual(custom);
+
+    const reloaded = await repo.getSettings();
+    expect(reloaded.studyTapConfig).toEqual(custom);
+  });
+
+  test('corrupt, non-object, and partial JSON fall back safely to DEFAULT_STUDY_TAP_CONFIG', async () => {
+    // Corrupt JSON
+    await db.runAsync(
+      'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+      ['studyTapConfig', '{corrupt-json']
+    );
+    expect((await repo.getSettings()).studyTapConfig).toEqual(
+      DEFAULT_STUDY_TAP_CONFIG
+    );
+
+    // Array / non-object JSON
+    await db.runAsync(
+      'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+      ['studyTapConfig', '["reveal","good"]']
+    );
+    expect((await repo.getSettings()).studyTapConfig).toEqual(
+      DEFAULT_STUDY_TAP_CONFIG
+    );
+
+    // Partial + invalid action + wrong types
+    await db.runAsync(
+      'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+      [
+        'studyTapConfig',
+        JSON.stringify({
+          tapFrontToReveal: false,
+          tapBackEnabled: 'yes',
+          backTapLeft: 'invalid_action',
+          backTapCenter: 'hard',
+        }),
+      ]
+    );
+    expect((await repo.getSettings()).studyTapConfig).toEqual({
+      tapFrontToReveal: false,
+      tapBackEnabled: DEFAULT_STUDY_TAP_CONFIG.tapBackEnabled,
+      backTapLeft: DEFAULT_STUDY_TAP_CONFIG.backTapLeft,
+      backTapCenter: 'hard',
+      backTapRight: DEFAULT_STUDY_TAP_CONFIG.backTapRight,
+    });
   });
 });

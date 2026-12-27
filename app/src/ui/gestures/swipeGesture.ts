@@ -241,8 +241,12 @@ export function createFullScreenSwipeController(
     gdx: number,
     gdy: number
   ): { dx: number; dy: number } => {
-    if (hasStart && hasMoved) {
-      return { dx: lastX - startX, dy: lastY - startY };
+    const raw =
+      hasStart && hasMoved ? { dx: lastX - startX, dy: lastY - startY } : null;
+    if (raw) {
+      return Math.hypot(raw.dx, raw.dy) >= Math.hypot(gdx, gdy)
+        ? raw
+        : { dx: gdx, dy: gdy };
     }
     return { dx: gdx, dy: gdy };
   };
@@ -424,6 +428,9 @@ export function createFullScreenSwipeController(
       }
       handled = false;
       granted = true;
+    },
+    onPanResponderMove: (event) => {
+      updateRawCoords(event);
     },
     onPanResponderTerminationRequest: () => false,
     onPanResponderRelease: (event, gestureState) => {
