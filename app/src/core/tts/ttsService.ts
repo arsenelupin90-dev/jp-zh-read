@@ -5,6 +5,13 @@ import {
   TTSPlayerOptions,
   TTSPlayerState,
 } from '../types';
+import {
+  ensureTtsNotificationPermission,
+  startBackgroundTts,
+  stopBackgroundTts,
+  subscribeBackgroundTtsStop,
+  updateBackgroundTts,
+} from './backgroundTts';
 
 type VoiceLike = {
   language?: string;
@@ -272,6 +279,7 @@ export class SentenceTTSPlayer {
   private isPaused: boolean = false;
   private sessionToken: number = 0;
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopSub: (() => void) | null = null;
   private options: TTSPlayerOptions = {};
 
   configure(
@@ -319,6 +327,7 @@ export class SentenceTTSPlayer {
     }
     this.isPlaying = true;
     this.isPaused = false;
+    this.beginBackgroundTts();
     this.emitState();
     this.speakCurrent();
   }
@@ -329,6 +338,7 @@ export class SentenceTTSPlayer {
     this.clearWatchdog();
     this.isPlaying = false;
     this.isPaused = true;
+    this.cleanupBackgroundTts();
     void stopSpeech();
     this.emitState();
   }
@@ -339,6 +349,7 @@ export class SentenceTTSPlayer {
     this.isPlaying = false;
     this.isPaused = false;
     this.currentIndex = 0;
+    this.cleanupBackgroundTts();
     void stopSpeech();
     this.emitState();
   }
@@ -350,6 +361,7 @@ export class SentenceTTSPlayer {
       this.options.onSentenceChange?.(this.currentIndex);
       this.emitState();
       if (this.isPlaying && !this.isPaused) {
+        updateBackgroundTts(this.getTitle(), this.formatSubtitle());
         this.speakCurrent();
       }
     } else {
@@ -364,12 +376,14 @@ export class SentenceTTSPlayer {
     this.options.onSentenceChange?.(this.currentIndex);
     this.emitState();
     if (this.isPlaying && !this.isPaused) {
+      updateBackgroundTts(this.getTitle(), this.formatSubtitle());
       this.speakCurrent();
     }
   }
 
   jumpTo(index: number, autoPlay: boolean = this.isPlaying): void {
     if (this.sentences.length === 0) return;
+    const wasPlaying = this.isPlaying;
     this.currentIndex = Math.max(
       0,
       Math.min(index, this.sentences.length - 1)
@@ -378,6 +392,11 @@ export class SentenceTTSPlayer {
     if (autoPlay) {
       this.isPlaying = true;
       this.isPaused = false;
+      if (wasPlaying) {
+        updateBackgroundTts(this.getTitle(), this.formatSubtitle());
+      } else {
+        this.beginBackgroundTts();
+      }
       this.emitState();
       this.speakCurrent();
     } else {
@@ -397,6 +416,27 @@ export class SentenceTTSPlayer {
     this.currentIndex = clamped;
     this.isPaused = false;
     this.emitState();
+  }
+
+  private getTitle(): string {
+    return this.options.title?.trim() || 'Đang đọc ngoại ngữ';
+  }
+
+  private formatSubtitle(): string {
+    return `Câu ${this.currentIndex + 1}/${this.sentences.length}`;
+  }
+
+  private beginBackgroundTts(): void {
+    void ensureTtsNotificationPermission();
+    this.stopSub?.();
+    this.stopSub = subscribeBackgroundTtsStop(() => this.pause());
+    startBackgroundTts(this.getTitle(), this.formatSubtitle());
+  }
+
+  private cleanupBackgroundTts(): void {
+    this.stopSub?.();
+    this.stopSub = null;
+    stopBackgroundTts();
   }
 
   private emitState(): void {
@@ -425,6 +465,7 @@ export class SentenceTTSPlayer {
     if (!speech) {
       this.isPlaying = false;
       this.isPaused = false;
+      this.cleanupBackgroundTts();
       this.emitState();
       return;
     }
@@ -462,6 +503,7 @@ export class SentenceTTSPlayer {
             this.options.onError?.(err);
             this.isPlaying = false;
             this.isPaused = false;
+            this.cleanupBackgroundTts();
             this.emitState();
           },
         });
@@ -470,6 +512,7 @@ export class SentenceTTSPlayer {
         this.options.onError?.(err);
         this.isPlaying = false;
         this.isPaused = false;
+        this.cleanupBackgroundTts();
         this.emitState();
         return;
       }
@@ -519,11 +562,13 @@ export class SentenceTTSPlayer {
     if (token !== this.sessionToken || !this.isPlaying) return;
     if (this.currentIndex < this.sentences.length - 1) {
       this.currentIndex += 1;
+      updateBackgroundTts(this.getTitle(), this.formatSubtitle());
       this.emitState();
       this.speakCurrent();
     } else {
       this.isPlaying = false;
       this.isPaused = false;
+      this.cleanupBackgroundTts();
       this.emitState();
       this.options.onComplete?.();
     }

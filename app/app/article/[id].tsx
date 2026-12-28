@@ -661,6 +661,7 @@ export default function ArticleReaderScreen() {
       {
         startIndex: initialSentIdx,
         rate: settings.defaultTtsRate,
+        title: article.title,
         onSentenceChange: (idx) => {
           setActiveSentenceIdx(idx);
         },

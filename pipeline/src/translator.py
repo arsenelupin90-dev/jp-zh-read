@@ -19,6 +19,19 @@ MYMEMORY_ENDPOINT = "https://api.mymemory.translated.net/get"
 DEFAULT_BACKENDS = ("gtx", "deep_translator", "mymemory")
 BATCH_MAX_CHARS = 900
 RATE_LIMIT_KEYWORDS = ("too many requests", "429", "sorry", "captcha", "quota", "limit exceeded")
+_PURE_ASCII_OR_NUM_RE = re.compile(r"^[0-9A-Za-z._%+/:,\-\s]+$")
+
+
+def _vocab_backfill_priority(entry: dict) -> int:
+    """4-tier priority: 0=missing both & leveled, 1=missing both, 2=leveled missing target, 3=other."""
+    missing_vi = not entry.get("meanings_vi")
+    missing_en = not entry.get("meanings_en")
+    leveled = bool(entry.get("level"))
+    if missing_vi and missing_en:
+        return 0 if leveled else 1
+    if leveled:
+        return 2
+    return 3
 
 
 class TranslatorService:
@@ -357,17 +370,20 @@ class TranslatorService:
                         results[orig] = self.translate(orig, src_lang=norm_src)
         return results
 
-    def backfill_vocab_vi(self, vocab: Dict[str, dict], max_new_lookups: int = 3000) -> int:
-        """Fill missing meanings_vi for vocab entries (prioritizing leveled entries, skipping pure numbers/Latin)."""
+    def backfill_vocab_vi(
+        self,
+        vocab: Dict[str, dict],
+        max_new_lookups: int = 3000,
+        frequency_map: Optional[Dict[str, int]] = None,
+    ) -> int:
+        """Fill missing meanings_vi for vocab entries using 4-tier priority and free cache hits."""
         if not self.enabled and self._conn is None:
             return 0
 
-        pure_ascii_or_num_re = re.compile(r"^[0-9A-Za-z._%+/:,\-\s]+$")
-
-        # Prioritize entries with non-null JLPT/HSK level first
+        freq = frequency_map or {}
         prioritized_items = sorted(
             vocab.items(),
-            key=lambda kv: (0 if kv[1].get("level") else 1, kv[0]),
+            key=lambda kv: (_vocab_backfill_priority(kv[1]), -freq.get(kv[0], 0), kv[0]),
         )
 
         pending_by_lang: Dict[str, List[Tuple[str, str]]] = {}
@@ -383,7 +399,7 @@ class TranslatorService:
                 src_lang = "en"
             else:
                 lemma = (entry.get("lemma") or "").strip()
-                if not lemma or len(lemma) > 12 or pure_ascii_or_num_re.match(lemma):
+                if not lemma or len(lemma) > 12 or _PURE_ASCII_OR_NUM_RE.match(lemma):
                     continue
                 src_text = lemma
                 src_lang = "ja" if entry.get("language") == "ja" else "zh-CN"
@@ -412,11 +428,98 @@ class TranslatorService:
             return filled
 
         for src_lang, pairs in pending_by_lang.items():
+            if self._all_backends_limited:
+                break
             texts = [t for _, t in pairs]
             tr_map = self.translate_batch(texts, src_lang=src_lang)
             for vkey, src_text in pairs:
                 tr = (tr_map.get(src_text) or "").strip()
                 if tr:
                     vocab[vkey]["meanings_vi"] = [tr]
+                    filled += 1
+        return filled
+
+    def backfill_vocab_en(
+        self,
+        vocab: Dict[str, dict],
+        max_new_lookups: int = 400,
+        frequency_map: Optional[Dict[str, int]] = None,
+    ) -> int:
+        """Fill missing meanings_en for vocab entries using 4-tier priority and free cache hits.
+
+        Delegates to a short-lived target_lang='en' TranslatorService sharing cache_path when
+        called on a non-'en' instance. VI and EN caches coexist cleanly in trans_cache.sqlite.
+        """
+        if self.target_lang != "en":
+            en_helper = TranslatorService(
+                cache_path=self.cache_path,
+                enabled=self.enabled,
+                target_lang="en",
+                max_retries=self.max_retries,
+                request_delay=self.request_delay,
+                timeout=self.timeout,
+                backends=self.backends,
+            )
+            try:
+                return en_helper.backfill_vocab_en(
+                    vocab,
+                    max_new_lookups=max_new_lookups,
+                    frequency_map=frequency_map,
+                )
+            finally:
+                en_helper.close()
+
+        if not self.enabled and self._conn is None:
+            return 0
+
+        freq = frequency_map or {}
+        prioritized_items = sorted(
+            vocab.items(),
+            key=lambda kv: (_vocab_backfill_priority(kv[1]), -freq.get(kv[0], 0), kv[0]),
+        )
+
+        pending_by_lang: Dict[str, List[Tuple[str, str]]] = {}
+        seen_new_texts: Dict[str, Set[str]] = {}
+        new_lookup_count = 0
+        filled = 0
+
+        for vkey, entry in prioritized_items:
+            if entry.get("meanings_en"):
+                continue
+            lemma = (entry.get("simplified") or entry.get("lemma") or "").strip() if entry.get("language") == "zh" else (entry.get("lemma") or "").strip()
+            if not lemma or len(lemma) > 12 or _PURE_ASCII_OR_NUM_RE.match(lemma):
+                continue
+            src_lang = "ja" if entry.get("language") == "ja" else "zh-CN"
+
+            # Populate free cache hits without spending new lookup budget
+            cached = self._cache_get(self._normalize_src_lang(src_lang), lemma)
+            if cached:
+                entry["meanings_en"] = [cached]
+                filled += 1
+                continue
+
+            if not self.enabled or self._all_backends_limited:
+                continue
+
+            lang_seen = seen_new_texts.setdefault(src_lang, set())
+            if lemma not in lang_seen:
+                if new_lookup_count >= max_new_lookups:
+                    continue
+                lang_seen.add(lemma)
+                new_lookup_count += 1
+            pending_by_lang.setdefault(src_lang, []).append((vkey, lemma))
+
+        if not self.enabled or self._all_backends_limited:
+            return filled
+
+        for src_lang, pairs in pending_by_lang.items():
+            if self._all_backends_limited:
+                break
+            texts = [t for _, t in pairs]
+            tr_map = self.translate_batch(texts, src_lang=src_lang)
+            for vkey, src_text in pairs:
+                tr = (tr_map.get(src_text) or "").strip()
+                if tr:
+                    vocab[vkey]["meanings_en"] = [tr]
                     filled += 1
         return filled

@@ -18,6 +18,7 @@ from pipeline.src.dictionaries.lookup import DictionaryLookup
 from pipeline.src.packager import Packager, build_demo_articles, write_pack_and_manifest
 from pipeline.src.scrapers.fetcher import NewsFetcher, load_sources_config
 from pipeline.src.translator import TranslatorService
+from pipeline.src.vocab_enricher import DEFAULT_VOCAB_BACKLOG_PATH, enrich_vocab_daily
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -73,6 +74,29 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         type=str,
         default="",
         help="Override pack date (YYYY-MM-DD). Default: today UTC.",
+    )
+    parser.add_argument(
+        "--enrich-vi-quota",
+        type=int,
+        default=400,
+        help="Daily quota for new VI vocab backfill lookups (default: 400).",
+    )
+    parser.add_argument(
+        "--enrich-en-quota",
+        type=int,
+        default=400,
+        help="Daily quota for new EN vocab backfill lookups (default: 400).",
+    )
+    parser.add_argument(
+        "--no-enrich",
+        action="store_true",
+        help="Skip daily incremental vocab enrichment patch.",
+    )
+    parser.add_argument(
+        "--vocab-backlog",
+        type=str,
+        default=str(DEFAULT_VOCAB_BACKLOG_PATH),
+        help="Path to headword-only vocab backlog JSON (default: pipeline/config/vocab_backlog.json).",
     )
     parser.add_argument(
         "--verbose",
@@ -158,6 +182,18 @@ def main(argv: Optional[List[str]] = None) -> int:
             out_dir=out_dir,
             sample_out=sample_out,
         )
+        enrich_stats = None
+        if not args.no_enrich and not args.no_translate:
+            backlog_path = Path(args.vocab_backlog) if args.vocab_backlog.strip() else None
+            enrich_stats = enrich_vocab_daily(
+                feed_dir=out_dir,
+                dict_lookup=dict_lookup,
+                vi_translator=translator,
+                backlog_path=backlog_path,
+                max_vi_lookups=max(0, args.enrich_vi_quota),
+                max_en_lookups=max(0, args.enrich_en_quota),
+                pack_date=args.date.strip() or None,
+            )
     finally:
         translator.close()
 
@@ -169,6 +205,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(f"  Manifest     : {manifest_path}")
     if sample_out:
         print(f"  Sample JSON  : {sample_out}")
+    if enrich_stats is not None:
+        print("\n=== Daily Vocab Enrichment ===")
+        print(f"  Scanned missing     : {enrich_stats['scanned_missing']}")
+        print(f"  Offline dict filled : {enrich_stats['offline_filled']}")
+        print(f"  VI filled           : {enrich_stats['vi_filled']}")
+        print(f"  EN filled           : {enrich_stats['en_filled']}")
+        print(f"  Remaining missing VI: {enrich_stats['remaining_missing_vi']}")
+        print(f"  Remaining missing EN: {enrich_stats['remaining_missing_en']}")
+        print(f"  Total in patch      : {enrich_stats['total_in_patch']}")
+        print(f"  Patch path          : {enrich_stats['pack_path']}")
     return 0
 
 

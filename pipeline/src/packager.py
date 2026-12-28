@@ -24,7 +24,7 @@ from pipeline.src.translator import TranslatorService
 
 logger = logging.getLogger(__name__)
 
-
+VOCAB_ENRICHMENT_PACK_ID = "pack_vocab_enrichment"
 ZH_LEVEL_ORDER = ("HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "HSK7-9")
 JA_LEVEL_ORDER = ("N5", "N4", "N3", "N2", "N1")
 
@@ -378,14 +378,24 @@ def write_pack_and_manifest(
     out_dir: Path,
     sample_out: Optional[Path] = None,
     max_packs_in_manifest: int = 30,
+    pack_date: Optional[str] = None,
 ) -> Tuple[Path, Path]:
-    """Write gzipped pack, update manifest.json, and optionally save uncompressed sample_pack.json."""
+    """Write gzipped pack, update manifest.json, and optionally save uncompressed sample_pack.json.
+
+    The cumulative enrichment pack (`pack_vocab_enrichment`) is pinned outside the
+    `max_packs_in_manifest` slice so daily news packs never evict it.
+    """
     out_dir = Path(out_dir)
     packs_dir = out_dir / "packs"
     packs_dir.mkdir(parents=True, exist_ok=True)
 
     pack_id = pack["pack_id"]
-    date_str = pack_id.replace("pack_", "")
+    if pack_date:
+        date_str = pack_date
+    elif pack_id == VOCAB_ENRICHMENT_PACK_ID:
+        date_str = (pack.get("generated_at") or datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10]
+    else:
+        date_str = pack_id.replace("pack_", "")
     pack_filename = f"{pack_id}.json.gz"
     pack_rel_url = f"packs/{pack_filename}"
     pack_path = packs_dir / pack_filename
@@ -408,17 +418,27 @@ def write_pack_and_manifest(
     }
 
     manifest_path = out_dir / "manifest.json"
-    existing_packs: List[Dict[str, Any]] = []
+    existing_news_packs: List[Dict[str, Any]] = []
+    pinned_enrichment: Optional[Dict[str, Any]] = new_entry if pack_id == VOCAB_ENRICHMENT_PACK_ID else None
     if manifest_path.exists():
         try:
             old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            existing_packs = [p for p in old_manifest.get("packs", []) if p.get("id") != pack_id]
+            for p in old_manifest.get("packs", []):
+                pid = p.get("id")
+                if pid == pack_id:
+                    continue
+                if pid == VOCAB_ENRICHMENT_PACK_ID:
+                    pinned_enrichment = p
+                else:
+                    existing_news_packs.append(p)
         except Exception as exc:
             logger.warning("Could not read existing manifest.json (%s); recreating", exc)
 
-    merged_packs = [new_entry] + existing_packs
-    merged_packs.sort(key=lambda p: p.get("date", ""), reverse=True)
-    merged_packs = merged_packs[:max_packs_in_manifest]
+    if pack_id != VOCAB_ENRICHMENT_PACK_ID:
+        existing_news_packs.insert(0, new_entry)
+    existing_news_packs.sort(key=lambda p: p.get("date", ""), reverse=True)
+    capped_news_packs = existing_news_packs[:max_packs_in_manifest]
+    merged_packs = ([pinned_enrichment] if pinned_enrichment is not None else []) + capped_news_packs
 
     manifest = {
         "schema_version": SCHEMA_VERSION,

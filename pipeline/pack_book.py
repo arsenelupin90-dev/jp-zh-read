@@ -31,6 +31,7 @@ from pipeline.src.nlp.sentence_analyzer import analyze_sentence_offline
 from pipeline.src.nlp.zh_analyzer import ChineseAnalyzer
 from pipeline.src.packager import Packager
 from pipeline.src.translator import TranslatorService
+from pipeline.src.vocab_enricher import DEFAULT_VOCAB_BACKLOG_PATH, merge_book_vocab_backlog
 
 logger = logging.getLogger("pack_book")
 
@@ -343,11 +344,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                 translate_mode=translate_mode,
             )
             pack_path, manifest_path = write_book_pack_and_manifest(pack, out_dir=out_dir)
+            queued = merge_book_vocab_backlog(pack["vocab"], DEFAULT_VOCAB_BACKLOG_PATH)
             print(
                 f"    [OK] {pack_path} ({pack_path.stat().st_size:,} bytes) | "
                 f"Chapters={len(pack['chapters'])} | Vocab={len(pack['vocab'])}"
             )
             print(f"    [OK] Updated manifest: {manifest_path}")
+            print(f"    [OK] Updated vocab backlog: {DEFAULT_VOCAB_BACKLOG_PATH} ({queued} queued headwords)")
     finally:
         translator.close()
 

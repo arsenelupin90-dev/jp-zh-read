@@ -105,3 +105,10 @@ export {
   SentenceTTSPlayer,
   ttsService,
 } from './tts/ttsService';
+export {
+  startBackgroundTts,
+  updateBackgroundTts,
+  stopBackgroundTts,
+  subscribeBackgroundTtsStop,
+  ensureTtsNotificationPermission,
+} from './tts/backgroundTts';

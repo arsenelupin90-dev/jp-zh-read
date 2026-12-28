@@ -644,6 +644,7 @@ export interface TTSPlayerState {
 export interface TTSPlayerOptions {
   startIndex?: number;
   rate?: number;
+  title?: string;
   onSentenceChange?: (index: number) => void;
   onStateChange?: (state: TTSPlayerState) => void;
   onComplete?: () => void;
