@@ -455,3 +455,140 @@ def test_export_book_vocab_backlog_exports_only_minimal_headword_stubs(tmp_path:
     data = json.loads(raw_text)
     assert list(data.keys()) == ["zh:冒险"]
     assert set(data["zh:冒险"].keys()) == set(VOCAB_STUB_FIELDS)
+
+
+def test_enrich_vocab_daily_skips_write_when_nothing_new_enriched(tmp_path: Path):
+    feed_dir = tmp_path / "feed"
+    cache_db = tmp_path / "trans_cache.sqlite"
+    backlog_path = tmp_path / "vocab_backlog.json"
+
+    news_pack = {
+        "schema_version": SCHEMA_VERSION,
+        "pack_id": "pack_2026-12-20",
+        "generated_at": "2026-12-20T00:00:00Z",
+        "articles": [],
+        "vocab": {
+            "zh:已完": _stub(
+                "已完",
+                "zh",
+                reading="yi3wan2",
+                level="HSK3",
+                meanings_vi=["đã xong"],
+                meanings_en=["done"],
+            ),
+            "zh:缺词": _stub("缺词", "zh", reading="que1ci2", level="HSK4"),
+        },
+    }
+    _write_gz_json(feed_dir / "packs" / "pack_2026-12-20.json.gz", news_pack)
+    existing_patch = {
+        "schema_version": SCHEMA_VERSION,
+        "pack_id": VOCAB_ENRICHMENT_PACK_ID,
+        "generated_at": "2026-12-20T01:00:00Z",
+        "articles": [],
+        "vocab": {
+            "zh:已完": _stub(
+                "已完",
+                "zh",
+                reading="yi3wan2",
+                level="HSK3",
+                meanings_vi=["đã xong"],
+                meanings_en=["done"],
+            ),
+        },
+    }
+    write_pack_and_manifest(existing_patch, out_dir=feed_dir, pack_date="2026-12-20")
+
+    patch_path = feed_dir / "packs" / VOCAB_ENRICHMENT_FILENAME
+    manifest_path = feed_dir / "manifest.json"
+    orig_patch_bytes = patch_path.read_bytes()
+    orig_manifest_text = manifest_path.read_text(encoding="utf-8")
+
+    # Case 1: translator disabled / rate-limited -> 0 new meanings -> no-op
+    vi_tr = TranslatorService(cache_path=cache_db, enabled=False, target_lang="vi", request_delay=0.0)
+    res_disabled = enrich_vocab_daily(
+        feed_dir=feed_dir,
+        dict_lookup=_FakeDictLookup({}),  # type: ignore[arg-type]
+        vi_translator=vi_tr,
+        backlog_path=backlog_path,
+        max_vi_lookups=50,
+        max_en_lookups=50,
+        pack_date="2026-12-29",
+    )
+    assert res_disabled["wrote_patch"] is False
+    assert res_disabled["offline_filled"] == 0
+    assert res_disabled["vi_filled"] == 0
+    assert res_disabled["en_filled"] == 0
+    assert patch_path.read_bytes() == orig_patch_bytes
+    assert manifest_path.read_text(encoding="utf-8") == orig_manifest_text
+
+    # Case 2: all entries fully enriched (scanned_missing == 0) -> no-op
+    _write_gz_json(
+        feed_dir / "packs" / "pack_2026-12-20.json.gz",
+        {
+            **news_pack,
+            "vocab": {"zh:已完": news_pack["vocab"]["zh:已完"]},
+        },
+    )
+    res_done = enrich_vocab_daily(
+        feed_dir=feed_dir,
+        dict_lookup=_FakeDictLookup({}),  # type: ignore[arg-type]
+        vi_translator=vi_tr,
+        backlog_path=backlog_path,
+        max_vi_lookups=50,
+        max_en_lookups=50,
+        pack_date="2026-12-29",
+    )
+    assert res_done["scanned_missing"] == 0
+    assert res_done["wrote_patch"] is False
+    assert patch_path.read_bytes() == orig_patch_bytes
+    assert manifest_path.read_text(encoding="utf-8") == orig_manifest_text
+    vi_tr.close()
+
+
+def test_enrich_vocab_cli_parse_args_and_main(tmp_path: Path):
+    from pipeline import enrich_vocab
+
+    args = enrich_vocab.parse_args(
+        [
+            "--feed-dir",
+            str(tmp_path / "feed"),
+            "--backlog",
+            str(tmp_path / "backlog.json"),
+            "--vi-quota",
+            "120",
+            "--en-quota",
+            "150",
+            "--no-translate",
+            "--no-auto-dict",
+            "--date",
+            "2026-12-29",
+        ]
+    )
+    assert args.vi_quota == 120
+    assert args.en_quota == 150
+    assert args.no_translate is True
+    assert args.no_auto_dict is True
+    assert args.date == "2026-12-29"
+
+    feed_dir = tmp_path / "feed"
+    _write_gz_json(
+        feed_dir / "packs" / "pack_2026-12-29.json.gz",
+        {
+            "schema_version": SCHEMA_VERSION,
+            "pack_id": "pack_2026-12-29",
+            "generated_at": "2026-12-29T00:00:00Z",
+            "articles": [],
+            "vocab": {},
+        },
+    )
+    rc = enrich_vocab.main(
+        [
+            "--feed-dir",
+            str(feed_dir),
+            "--backlog",
+            str(tmp_path / "backlog.json"),
+            "--no-translate",
+            "--no-auto-dict",
+        ]
+    )
+    assert rc == 0

@@ -402,8 +402,21 @@ def enrich_vocab_daily(
     remaining_missing_vi = sum(1 for e in missing_vocab.values() if not e.get("meanings_vi"))
     remaining_missing_en = sum(1 for e in missing_vocab.values() if not e.get("meanings_en"))
 
-    pack_path: Optional[Path] = None
-    if cumulative_enriched:
+    pack_file_path = feed_dir / "packs" / VOCAB_ENRICHMENT_FILENAME
+    has_changes = cumulative_enriched != existing_enriched
+    should_write = bool(cumulative_enriched) and (has_changes or not pack_file_path.exists())
+
+    pack_path: Optional[Path] = pack_file_path if pack_file_path.exists() else None
+    wrote_patch = False
+    if should_write and not (
+        scanned_missing == 0 and pack_file_path.exists()
+    ) and not (
+        offline_filled == 0
+        and vi_filled == 0
+        and en_filled == 0
+        and not has_changes
+        and pack_file_path.exists()
+    ):
         now = datetime.now(timezone.utc)
         now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         date_str = (pack_date or "").strip() or now.strftime("%Y-%m-%d")
@@ -420,6 +433,7 @@ def enrich_vocab_daily(
             out_dir=feed_dir,
             pack_date=date_str,
         )
+        wrote_patch = True
 
     # Step 5: Prune fully-enriched entries from backlog (and keep partial updates)
     if backlog_path is not None and Path(backlog_path).exists():
@@ -446,4 +460,5 @@ def enrich_vocab_daily(
         "remaining_missing_en": remaining_missing_en,
         "total_in_patch": len(cumulative_enriched),
         "pack_path": str(pack_path) if pack_path else None,
+        "wrote_patch": wrote_patch,
     }

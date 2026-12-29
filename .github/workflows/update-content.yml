@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: feed-content-writer
+  cancel-in-progress: false
+
 jobs:
   update-content:
     runs-on: ubuntu-latest
@@ -46,7 +50,7 @@ jobs:
 
       - name: Run daily news & dictionary pipeline
         run: |
-          python pipeline/run_pipeline.py --limit 5 --out docs/feed --enrich-vi-quota 400 --enrich-en-quota 400
+          python pipeline/run_pipeline.py --limit 5 --out docs/feed --no-enrich
 
       - name: Commit and push updated docs/feed and vocab backlog
         run: |
@@ -60,5 +64,6 @@ jobs:
             echo "No content changes to commit."
           else
             git commit -m "chore(feed): update daily news content pack ($(date -u +%Y-%m-%d))"
+            git pull --rebase origin HEAD
             git push
           fi
