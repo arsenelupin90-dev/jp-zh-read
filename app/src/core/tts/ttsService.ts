@@ -7,9 +7,18 @@ import {
 } from '../types';
 import {
   ensureTtsNotificationPermission,
+  hasNativeTtsPlayer,
+  nativeJumpTo,
+  nativePausePlayback,
+  nativeRefreshNotification,
+  nativeSetRate,
+  nativeSetRepeatAll,
+  nativeStartPlayback,
+  nativeStopPlayback,
   startBackgroundTts,
   stopBackgroundTts,
   subscribeBackgroundTtsStop,
+  subscribeNativeTtsState,
   updateBackgroundTts,
 } from './backgroundTts';
 
@@ -280,6 +289,9 @@ export class SentenceTTSPlayer {
   private sessionToken: number = 0;
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private stopSub: (() => void) | null = null;
+  private nativeStateSub: (() => void) | null = null;
+  private usingNativePlayer: boolean = false;
+  private repeatAll: boolean = false;
   private options: TTSPlayerOptions = {};
 
   configure(
@@ -291,6 +303,7 @@ export class SentenceTTSPlayer {
     this.sentences = sentences.map((s) => s.trim());
     this.language = getVoiceLanguage(scriptOrLang);
     this.rate = clampTtsRate(options.rate ?? this.rate);
+    this.repeatAll = options.repeatAll ?? this.repeatAll;
     this.currentIndex = Math.max(
       0,
       Math.min(options.startIndex ?? 0, Math.max(0, this.sentences.length - 1))
@@ -306,14 +319,32 @@ export class SentenceTTSPlayer {
       currentIndex: this.currentIndex,
       totalSentences: this.sentences.length,
       rate: this.rate,
+      repeatAll: this.repeatAll,
     };
+  }
+
+  setRepeatAll(enabled: boolean): void {
+    this.repeatAll = Boolean(enabled);
+    if (this.usingNativePlayer && (this.isPlaying || this.isPaused)) {
+      nativeSetRepeatAll(this.repeatAll);
+    }
+    this.emitState();
+  }
+
+  toggleRepeatAll(): boolean {
+    this.setRepeatAll(!this.repeatAll);
+    return this.repeatAll;
   }
 
   setRate(rate: number): void {
     this.rate = clampTtsRate(rate);
     this.emitState();
     if (this.isPlaying && !this.isPaused) {
-      this.speakCurrent();
+      if (this.usingNativePlayer) {
+        nativeSetRate(this.rate);
+      } else {
+        this.speakCurrent();
+      }
     }
   }
 
@@ -327,6 +358,66 @@ export class SentenceTTSPlayer {
     }
     this.isPlaying = true;
     this.isPaused = false;
+
+    if (hasNativeTtsPlayer()) {
+      this.nativeStateSub?.();
+      this.nativeStateSub = subscribeNativeTtsState((event) => {
+        if (!this.usingNativePlayer) return;
+        const prevIdx = this.currentIndex;
+        if (event.totalSentences > 0) {
+          this.currentIndex = Math.max(
+            0,
+            Math.min(event.currentIndex, this.sentences.length - 1)
+          );
+        }
+        this.isPlaying = event.isPlaying;
+        this.isPaused = event.isPaused;
+        this.repeatAll = event.repeatAll;
+
+        if (event.isPlaying && this.currentIndex !== prevIdx) {
+          this.options.onSentenceChange?.(this.currentIndex);
+        }
+        this.emitState();
+
+        if (!event.isPlaying) {
+          this.cleanupNativeSubscriptions();
+          this.usingNativePlayer = false;
+          if (event.reason === 'complete') {
+            this.currentIndex = 0;
+            this.options.onComplete?.();
+          } else if (event.reason === 'error') {
+            this.options.onError?.(new Error('Native TTS playback error'));
+          }
+        }
+      });
+
+      const resolvedLang = resolveBestVoiceLanguage(this.language, cachedVoices);
+      const started = nativeStartPlayback(
+        this.sentences,
+        this.currentIndex,
+        resolvedLang,
+        this.rate,
+        this.getTitle(),
+        this.repeatAll
+      );
+
+      if (started) {
+        this.usingNativePlayer = true;
+        this.options.onSentenceChange?.(this.currentIndex);
+        this.emitState();
+        void ensureTtsNotificationPermission().then((granted) => {
+          if (granted && this.isPlaying && this.usingNativePlayer) {
+            nativeRefreshNotification();
+          }
+        });
+        return;
+      }
+
+      this.cleanupNativeSubscriptions();
+      this.usingNativePlayer = false;
+    }
+
+    this.usingNativePlayer = false;
     this.beginBackgroundTts();
     this.emitState();
     this.speakCurrent();
@@ -338,8 +429,14 @@ export class SentenceTTSPlayer {
     this.clearWatchdog();
     this.isPlaying = false;
     this.isPaused = true;
-    this.cleanupBackgroundTts();
-    void stopSpeech();
+    if (this.usingNativePlayer) {
+      nativePausePlayback();
+      this.cleanupNativeSubscriptions();
+      this.usingNativePlayer = false;
+    } else {
+      this.cleanupBackgroundTts();
+      void stopSpeech();
+    }
     this.emitState();
   }
 
@@ -349,8 +446,14 @@ export class SentenceTTSPlayer {
     this.isPlaying = false;
     this.isPaused = false;
     this.currentIndex = 0;
-    this.cleanupBackgroundTts();
-    void stopSpeech();
+    if (this.usingNativePlayer) {
+      nativeStopPlayback();
+      this.cleanupNativeSubscriptions();
+      this.usingNativePlayer = false;
+    } else {
+      this.cleanupBackgroundTts();
+      void stopSpeech();
+    }
     this.emitState();
   }
 
@@ -361,8 +464,24 @@ export class SentenceTTSPlayer {
       this.options.onSentenceChange?.(this.currentIndex);
       this.emitState();
       if (this.isPlaying && !this.isPaused) {
-        updateBackgroundTts(this.getTitle(), this.formatSubtitle());
-        this.speakCurrent();
+        if (this.usingNativePlayer) {
+          nativeJumpTo(this.currentIndex, true);
+        } else {
+          updateBackgroundTts(this.getTitle(), this.formatSubtitle());
+          this.speakCurrent();
+        }
+      }
+    } else if (this.repeatAll) {
+      this.currentIndex = 0;
+      this.options.onSentenceChange?.(this.currentIndex);
+      this.emitState();
+      if (this.isPlaying && !this.isPaused) {
+        if (this.usingNativePlayer) {
+          nativeJumpTo(0, true);
+        } else {
+          updateBackgroundTts(this.getTitle(), this.formatSubtitle());
+          this.speakCurrent();
+        }
       }
     } else {
       this.stop();
@@ -376,8 +495,12 @@ export class SentenceTTSPlayer {
     this.options.onSentenceChange?.(this.currentIndex);
     this.emitState();
     if (this.isPlaying && !this.isPaused) {
-      updateBackgroundTts(this.getTitle(), this.formatSubtitle());
-      this.speakCurrent();
+      if (this.usingNativePlayer) {
+        nativeJumpTo(this.currentIndex, true);
+      } else {
+        updateBackgroundTts(this.getTitle(), this.formatSubtitle());
+        this.speakCurrent();
+      }
     }
   }
 
@@ -390,6 +513,17 @@ export class SentenceTTSPlayer {
     );
     this.options.onSentenceChange?.(this.currentIndex);
     if (autoPlay) {
+      if (this.usingNativePlayer && wasPlaying) {
+        this.isPlaying = true;
+        this.isPaused = false;
+        nativeJumpTo(this.currentIndex, true);
+        this.emitState();
+        return;
+      }
+      if (!wasPlaying && hasNativeTtsPlayer()) {
+        this.play(this.currentIndex);
+        return;
+      }
       this.isPlaying = true;
       this.isPaused = false;
       if (wasPlaying) {
@@ -431,6 +565,11 @@ export class SentenceTTSPlayer {
     this.stopSub?.();
     this.stopSub = subscribeBackgroundTtsStop(() => this.pause());
     startBackgroundTts(this.getTitle(), this.formatSubtitle());
+  }
+
+  private cleanupNativeSubscriptions(): void {
+    this.nativeStateSub?.();
+    this.nativeStateSub = null;
   }
 
   private cleanupBackgroundTts(): void {
@@ -565,9 +704,15 @@ export class SentenceTTSPlayer {
       updateBackgroundTts(this.getTitle(), this.formatSubtitle());
       this.emitState();
       this.speakCurrent();
+    } else if (this.repeatAll) {
+      this.currentIndex = 0;
+      updateBackgroundTts(this.getTitle(), this.formatSubtitle());
+      this.emitState();
+      this.speakCurrent();
     } else {
       this.isPlaying = false;
       this.isPaused = false;
+      this.currentIndex = 0;
       this.cleanupBackgroundTts();
       this.emitState();
       this.options.onComplete?.();

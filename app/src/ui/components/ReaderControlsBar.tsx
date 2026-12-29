@@ -192,6 +192,7 @@ interface TTSPlayerBarProps {
   onPrev: () => void;
   onNext: () => void;
   onStop: () => void;
+  onToggleRepeat?: () => void;
   onSelectRate: (rate: number) => void;
   onSelectFontSize?: (size: number) => void;
 }
@@ -205,10 +206,11 @@ export function TTSPlayerBar({
   onPrev,
   onNext,
   onStop,
+  onToggleRepeat,
   onSelectRate,
   onSelectFontSize,
 }: TTSPlayerBarProps) {
-  const { isPlaying, currentIndex, totalSentences, rate } = playerState;
+  const { isPlaying, currentIndex, totalSentences, rate, repeatAll } = playerState;
   const hasSentences = totalSentences > 0;
   const [pickerTab, setPickerTab] = useState<'speed' | 'font' | null>(null);
   const [navMenuVisible, setNavMenuVisible] = useState(false);
@@ -329,14 +331,14 @@ export function TTSPlayerBar({
 
             <TouchableOpacity
               activeOpacity={0.7}
-              disabled={!hasSentences || currentIndex >= totalSentences - 1}
+              disabled={!hasSentences || (!repeatAll && currentIndex >= totalSentences - 1)}
               onPress={onNext}
               style={[
                 styles.smallControl,
                 {
                   backgroundColor: theme.surfaceAlt,
                   opacity:
-                    !hasSentences || currentIndex >= totalSentences - 1 ? 0.4 : 1,
+                    !hasSentences || (!repeatAll && currentIndex >= totalSentences - 1) ? 0.4 : 1,
                 },
               ]}
               accessibilityLabel="Câu tiếp"
@@ -359,6 +361,34 @@ export function TTSPlayerBar({
             >
               <Ionicons name="stop" size={14} color={theme.textSecondary} />
             </TouchableOpacity>
+
+            {onToggleRepeat ? (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                disabled={!hasSentences}
+                onPress={onToggleRepeat}
+                style={[
+                  styles.smallControl,
+                  {
+                    backgroundColor: repeatAll
+                      ? theme.primaryMuted
+                      : theme.surfaceAlt,
+                    borderWidth: repeatAll ? 1 : 0,
+                    borderColor: repeatAll ? theme.primary : 'transparent',
+                    opacity: hasSentences ? 1 : 0.4,
+                  },
+                ]}
+                accessibilityLabel={
+                  repeatAll ? 'Đang bật lặp lại toàn bộ' : 'Bật lặp lại toàn bộ bài'
+                }
+              >
+                <Ionicons
+                  name="repeat"
+                  size={16}
+                  color={repeatAll ? theme.primary : theme.textSecondary}
+                />
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
       </View>

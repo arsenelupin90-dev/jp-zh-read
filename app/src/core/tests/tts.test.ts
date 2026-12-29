@@ -321,4 +321,67 @@ describe('TTS Service', () => {
       expect(stopMock).not.toHaveBeenCalled();
     });
   });
+
+  test('SentenceTTSPlayer repeatAll defaults to false, loops when enabled, and stops when disabled', async () => {
+    const speakCalls: Array<{
+      text: string;
+      opts?: { onStart?: () => void; onDone?: () => void };
+    }> = [];
+
+    let IsolatedPlayer!: typeof import('../tts/ttsService').SentenceTTSPlayer;
+    jest.isolateModules(() => {
+      jest.doMock('expo-speech', () => ({
+        speak: jest.fn((text: string, opts?: { onStart?: () => void; onDone?: () => void }) => {
+          speakCalls.push({ text, opts });
+        }),
+        stop: jest.fn(() => Promise.resolve()),
+        isSpeakingAsync: jest.fn(() => Promise.resolve(false)),
+        getAvailableVoicesAsync: jest.fn(() => Promise.resolve([{ language: 'ja-JP' }])),
+      }));
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      IsolatedPlayer = (require('../tts/ttsService') as typeof import('../tts/ttsService')).SentenceTTSPlayer;
+    });
+
+    const flush = async (n = 8) => {
+      for (let i = 0; i < n; i += 1) await Promise.resolve();
+    };
+
+    const player = new IsolatedPlayer();
+    const onComplete = jest.fn();
+    player.configure(['一。', '二。'], 'ja', { onComplete });
+
+    expect(player.getState().repeatAll).toBe(false);
+
+    // Enable repeatAll via toggleRepeatAll()
+    expect(player.toggleRepeatAll()).toBe(true);
+    expect(player.getState().repeatAll).toBe(true);
+
+    player.play();
+    await flush();
+    expect(speakCalls[speakCalls.length - 1].text).toBe('一。');
+    speakCalls[speakCalls.length - 1].opts?.onStart?.();
+    speakCalls[speakCalls.length - 1].opts?.onDone?.();
+    await flush();
+    expect(player.getState().currentIndex).toBe(1);
+    expect(speakCalls[speakCalls.length - 1].text).toBe('二。');
+
+    // Finishing last sentence loops back to sentence 0 without calling onComplete
+    speakCalls[speakCalls.length - 1].opts?.onDone?.();
+    await flush();
+    expect(player.getState().isPlaying).toBe(true);
+    expect(player.getState().currentIndex).toBe(0);
+    expect(speakCalls[speakCalls.length - 1].text).toBe('一。');
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Disable repeatAll -> finishing last sentence stops and fires onComplete
+    player.setRepeatAll(false);
+    expect(player.getState().repeatAll).toBe(false);
+    speakCalls[speakCalls.length - 1].opts?.onDone?.();
+    await flush();
+    expect(player.getState().currentIndex).toBe(1);
+    speakCalls[speakCalls.length - 1].opts?.onDone?.();
+    expect(player.getState().isPlaying).toBe(false);
+    expect(player.getState().currentIndex).toBe(0);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
 });

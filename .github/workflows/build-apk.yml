@@ -47,6 +47,13 @@ jobs:
       - name: Expo Prebuild (Android)
         run: npx expo prebuild --platform android --clean --no-install
 
+      - name: Verify Background TTS native injection
+        run: |
+          grep -rq "TtsKeepAlivePackage" android/app/src/main/java/ || (echo "ERROR: TtsKeepAlivePackage missing in MainApplication!" && exit 1)
+          grep -q "TtsKeepAliveService" android/app/src/main/AndroidManifest.xml || (echo "ERROR: TtsKeepAliveService missing in AndroidManifest.xml!" && exit 1)
+          find android/app/src/main/java -path "*/tts/TtsKeepAliveService.kt" | grep -q . || (echo "ERROR: TtsKeepAliveService.kt not generated!" && exit 1)
+          echo "Background TTS native verification OK"
+
       - name: Configure release signing keystore (secret or debug fallback)
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

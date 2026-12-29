@@ -85,55 +85,231 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import java.util.Locale
+import java.util.UUID
 
-class TtsKeepAliveService : Service() {
+data class NativeTtsStateSnapshot(
+  val isPlaying: Boolean,
+  val isPaused: Boolean,
+  val currentIndex: Int,
+  val totalSentences: Int,
+  val repeatAll: Boolean,
+  val reason: String
+)
 
+class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
+
+  private val mainHandler = Handler(Looper.getMainLooper())
   private var wakeLock: PowerManager.WakeLock? = null
   private var audioManager: AudioManager? = null
   private var audioFocusRequest: AudioFocusRequest? = null
-  private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { }
+  private var mediaSession: MediaSession? = null
+  private var noisyReceiverRegistered = false
+
+  private var tts: TextToSpeech? = null
+  private var isTtsReady = false
+  private var isInitializingTts = false
+  private var pendingSpeak = false
+
+  private var sentences: List<String> = emptyList()
+  private var currentIndex: Int = 0
+  private var languageTag: String = "ja-JP"
+  private var speechRate: Float = 0.9f
+  private var currentTitle: String = DEFAULT_TITLE
+  private var currentSubtitle: String = ""
+  private var repeatAll: Boolean = false
+  private var isPlaybackActive: Boolean = false
+  private var isLegacyMode: Boolean = false
+  private var currentUtteranceId: String = ""
+
+  private val noisyReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+      if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+        if (isPlaybackActive || isRunning) {
+          stopPlaybackAndCleanup(reason = "noisy", isPaused = true)
+        }
+      }
+    }
+  }
+
+  private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+    if (!isPlaybackActive && !isRunning) return@OnAudioFocusChangeListener
+    when (focusChange) {
+      AudioManager.AUDIOFOCUS_LOSS,
+      AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+        mainHandler.post {
+          if (isPlaybackActive || isRunning) {
+            stopPlaybackAndCleanup(reason = "focus_loss", isPaused = true)
+          }
+        }
+      }
+    }
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
-      ACTION_STOP -> {
-        onStopRequested?.invoke()
-        stopServiceAndCleanup()
-      }
-      ACTION_UPDATE -> {
-        val title = intent.getStringExtra(EXTRA_TITLE) ?: DEFAULT_TITLE
-        val subtitle = intent.getStringExtra(EXTRA_SUBTITLE) ?: ""
+      ACTION_START_PLAYBACK -> {
+        isLegacyMode = false
+        val incomingSentences = pendingSentences ?: emptyList()
+        pendingSentences = null
+        if (incomingSentences.isEmpty()) {
+          stopPlaybackAndCleanup(reason = "stop", isPaused = false)
+          return START_NOT_STICKY
+        }
+        sentences = incomingSentences
+        currentIndex = intent.getIntExtra(EXTRA_START_INDEX, 0)
+          .coerceIn(0, (sentences.size - 1).coerceAtLeast(0))
+        languageTag = intent.getStringExtra(EXTRA_LANGUAGE)?.trim().orEmpty().ifEmpty { "ja-JP" }
+        speechRate = intent.getFloatExtra(EXTRA_RATE, 0.9f).coerceIn(0.5f, 2.0f)
+        currentTitle = intent.getStringExtra(EXTRA_TITLE)?.trim().orEmpty().ifEmpty { DEFAULT_TITLE }
+        repeatAll = intent.getBooleanExtra(EXTRA_REPEAT_ALL, false)
+        currentSubtitle = formatSubtitle()
+
+        isPlaybackActive = true
+        isRunning = true
         ensureNotificationChannel()
-        val notification = buildNotification(title, subtitle)
+        startForegroundCompat(buildNotification(currentTitle, currentSubtitle))
+        acquireOrRefreshWakeLock()
+        requestAudioFocus()
+        registerNoisyReceiver()
+        setupOrUpdateMediaSession(playing = true)
+
+        emitState(reason = "play", isPlaying = true, isPaused = false)
+        ensureTtsInitializedAndSpeak()
+      }
+
+      ACTION_PAUSE -> {
+        if (isPlaybackActive || isRunning) {
+          stopPlaybackAndCleanup(reason = "pause", isPaused = true)
+        } else {
+          stopSelf()
+        }
+      }
+
+      ACTION_STOP -> {
+        stopPlaybackAndCleanup(reason = "stop", isPaused = false)
+      }
+
+      ACTION_JUMP -> {
+        if (sentences.isEmpty()) {
+          stopPlaybackAndCleanup(reason = "stop", isPaused = false)
+          return START_NOT_STICKY
+        }
+        currentIndex = intent.getIntExtra(EXTRA_START_INDEX, currentIndex)
+          .coerceIn(0, (sentences.size - 1).coerceAtLeast(0))
+        val autoPlay = intent.getBooleanExtra(EXTRA_AUTO_PLAY, isPlaybackActive)
+        currentSubtitle = formatSubtitle()
+        if (autoPlay) {
+          isPlaybackActive = true
+          isRunning = true
+          ensureNotificationChannel()
+          startForegroundCompat(buildNotification(currentTitle, currentSubtitle))
+          acquireOrRefreshWakeLock()
+          requestAudioFocus()
+          registerNoisyReceiver()
+          setupOrUpdateMediaSession(playing = true)
+          emitState(reason = "progress", isPlaying = true, isPaused = false)
+          ensureTtsInitializedAndSpeak()
+        } else {
+          updateNotification()
+          emitState(reason = "progress", isPlaying = false, isPaused = true)
+        }
+      }
+
+      ACTION_SET_RATE -> {
+        speechRate = intent.getFloatExtra(EXTRA_RATE, speechRate).coerceIn(0.5f, 2.0f)
+        try {
+          tts?.setSpeechRate(speechRate)
+        } catch (_: Throwable) {
+          // Ignore TTS rate update errors
+        }
+        currentSubtitle = formatSubtitle()
+        if (isRunning) {
+          updateNotification()
+        }
+        if (isPlaybackActive) {
+          ensureTtsInitializedAndSpeak()
+        }
+      }
+
+      ACTION_SET_REPEAT -> {
+        repeatAll = intent.getBooleanExtra(EXTRA_REPEAT_ALL, false)
+        currentSubtitle = formatSubtitle()
+        if (isRunning) {
+          updateNotification()
+          setupOrUpdateMediaSession(playing = isPlaybackActive)
+        }
+        emitState(
+          reason = "repeat_toggle",
+          isPlaying = isPlaybackActive,
+          isPaused = !isPlaybackActive && isRunning
+        )
+      }
+
+      ACTION_REFRESH_NOTIFICATION -> {
+        if (isRunning) {
+          ensureNotificationChannel()
+          val notification = buildNotification(currentTitle, currentSubtitle)
+          if (isPlaybackActive) {
+            startForegroundCompat(notification)
+          } else {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.notify(NOTIF_ID, notification)
+          }
+        }
+      }
+
+      ACTION_UPDATE -> {
+        isLegacyMode = true
+        currentTitle = intent.getStringExtra(EXTRA_TITLE)?.trim().orEmpty().ifEmpty { DEFAULT_TITLE }
+        currentSubtitle = intent.getStringExtra(EXTRA_SUBTITLE) ?: ""
+        ensureNotificationChannel()
+        val notification = buildNotification(currentTitle, currentSubtitle)
         acquireOrRefreshWakeLock()
         if (!isRunning) {
           isRunning = true
           requestAudioFocus()
+          registerNoisyReceiver()
           startForegroundCompat(notification)
         } else {
           val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
           manager?.notify(NOTIF_ID, notification)
         }
       }
+
       else -> {
-        val title = intent?.getStringExtra(EXTRA_TITLE) ?: DEFAULT_TITLE
-        val subtitle = intent?.getStringExtra(EXTRA_SUBTITLE) ?: ""
+        isLegacyMode = true
+        currentTitle = intent?.getStringExtra(EXTRA_TITLE)?.trim().orEmpty().ifEmpty { DEFAULT_TITLE }
+        currentSubtitle = intent?.getStringExtra(EXTRA_SUBTITLE) ?: ""
         ensureNotificationChannel()
-        val notification = buildNotification(title, subtitle)
+        val notification = buildNotification(currentTitle, currentSubtitle)
         isRunning = true
         acquireOrRefreshWakeLock()
         requestAudioFocus()
+        registerNoisyReceiver()
         startForegroundCompat(notification)
       }
     }
@@ -141,42 +317,312 @@ class TtsKeepAliveService : Service() {
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
-    onStopRequested?.invoke()
-    stopServiceAndCleanup()
+    stopPlaybackAndCleanup(reason = "task_removed", isPaused = false)
     super.onTaskRemoved(rootIntent)
   }
 
   override fun onDestroy() {
+    isPlaybackActive = false
     isRunning = false
+    mainHandler.removeCallbacksAndMessages(null)
+    stopNativeTtsOnly()
+    shutdownNativeTts()
     releaseResources()
     super.onDestroy()
   }
 
-  private fun stopServiceAndCleanup() {
+  override fun onInit(status: Int) {
+    isInitializingTts = false
+    if (status == TextToSpeech.SUCCESS) {
+      isTtsReady = true
+      configureNativeTts()
+      if (pendingSpeak && isPlaybackActive) {
+        pendingSpeak = false
+        speakCurrentSentence()
+      }
+    } else {
+      isTtsReady = false
+      pendingSpeak = false
+      mainHandler.post {
+        stopPlaybackAndCleanup(reason = "error", isPaused = false)
+      }
+    }
+  }
+
+  private fun configureNativeTts() {
+    val engine = tts ?: return
+    try {
+      val audioAttrs = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+      engine.setAudioAttributes(audioAttrs)
+    } catch (_: Throwable) {
+      // Ignore on older OEM engines
+    }
+
+    try {
+      engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) {
+          // Active speech started
+        }
+
+        override fun onDone(utteranceId: String?) {
+          if (utteranceId == null || utteranceId != currentUtteranceId) return
+          mainHandler.post {
+            if (!isPlaybackActive || utteranceId != currentUtteranceId) return@post
+            advanceAfterUtteranceDone()
+          }
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onError(utteranceId: String?) {
+          if (utteranceId == null || utteranceId != currentUtteranceId) return
+          mainHandler.post {
+            if (!isPlaybackActive || utteranceId != currentUtteranceId) return@post
+            stopPlaybackAndCleanup(reason = "error", isPaused = false)
+          }
+        }
+
+        override fun onError(utteranceId: String?, errorCode: Int) {
+          if (utteranceId == null || utteranceId != currentUtteranceId) return
+          mainHandler.post {
+            if (!isPlaybackActive || utteranceId != currentUtteranceId) return@post
+            stopPlaybackAndCleanup(reason = "error", isPaused = false)
+          }
+        }
+      })
+    } catch (_: Throwable) {
+      // Ignore listener setup failure
+    }
+  }
+
+  private fun ensureTtsInitializedAndSpeak() {
+    if (tts == null && !isInitializingTts) {
+      isInitializingTts = true
+      pendingSpeak = true
+      try {
+        tts = TextToSpeech(applicationContext, this)
+      } catch (_: Throwable) {
+        isInitializingTts = false
+        pendingSpeak = false
+        stopPlaybackAndCleanup(reason = "error", isPaused = false)
+      }
+      return
+    }
+    if (isTtsReady) {
+      pendingSpeak = false
+      speakCurrentSentence()
+    } else {
+      pendingSpeak = true
+    }
+  }
+
+  private fun applyTtsLanguage(engine: TextToSpeech, tag: String) {
+    val candidates = mutableListOf<Locale>()
+    try {
+      candidates.add(Locale.forLanguageTag(tag.replace('_', '-')))
+    } catch (_: Throwable) {
+      // Ignore malformed tag
+    }
+    val lower = tag.replace('_', '-').lowercase(Locale.US)
+    when {
+      lower == "zh-tw" || lower == "zh-hant" -> {
+        candidates.add(Locale.TRADITIONAL_CHINESE)
+        candidates.add(Locale.SIMPLIFIED_CHINESE)
+        candidates.add(Locale.CHINESE)
+      }
+      lower.startsWith("zh") -> {
+        candidates.add(Locale.SIMPLIFIED_CHINESE)
+        candidates.add(Locale.CHINESE)
+        candidates.add(Locale.TRADITIONAL_CHINESE)
+      }
+      lower.startsWith("ja") -> {
+        candidates.add(Locale.JAPAN)
+        candidates.add(Locale.JAPANESE)
+      }
+    }
+
+    for (loc in candidates) {
+      try {
+        val result = engine.setLanguage(loc)
+        if (
+          result != TextToSpeech.LANG_MISSING_DATA &&
+          result != TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+          return
+        }
+      } catch (_: Throwable) {
+        // Try next fallback locale
+      }
+    }
+  }
+
+  private fun speakCurrentSentence() {
+    if (!isPlaybackActive || sentences.isEmpty()) return
+    val engine = tts ?: return
+    val text = sentences.getOrNull(currentIndex)?.trim().orEmpty()
+    if (text.isEmpty()) {
+      mainHandler.post { advanceAfterUtteranceDone() }
+      return
+    }
+
+    currentSubtitle = formatSubtitle()
+    updateNotification()
+    acquireOrRefreshWakeLock()
+    setupOrUpdateMediaSession(playing = true)
+
+    applyTtsLanguage(engine, languageTag)
+    try {
+      engine.setSpeechRate(speechRate)
+      engine.setPitch(1.0f)
+    } catch (_: Throwable) {
+      // Ignore engine parameter errors
+    }
+
+    val utteranceId = UUID.randomUUID().toString()
+    currentUtteranceId = utteranceId
+    val params = Bundle().apply {
+      putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+      putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+    }
+
+    try {
+      val status = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+      if (status != TextToSpeech.SUCCESS) {
+        stopPlaybackAndCleanup(reason = "error", isPaused = false)
+      }
+    } catch (_: Throwable) {
+      stopPlaybackAndCleanup(reason = "error", isPaused = false)
+    }
+  }
+
+  private fun advanceAfterUtteranceDone() {
+    if (!isPlaybackActive || sentences.isEmpty()) return
+    if (currentIndex < sentences.size - 1) {
+      currentIndex += 1
+      currentSubtitle = formatSubtitle()
+      emitState(reason = "progress", isPlaying = true, isPaused = false)
+      speakCurrentSentence()
+    } else if (repeatAll) {
+      currentIndex = 0
+      currentSubtitle = formatSubtitle()
+      emitState(reason = "repeat", isPlaying = true, isPaused = false)
+      speakCurrentSentence()
+    } else {
+      currentIndex = 0
+      stopPlaybackAndCleanup(reason = "complete", isPaused = false)
+    }
+  }
+
+  private fun stopNativeTtsOnly() {
+    pendingSpeak = false
+    currentUtteranceId = ""
+    try {
+      tts?.stop()
+    } catch (_: Throwable) {
+      // Ignore stop errors
+    }
+  }
+
+  private fun shutdownNativeTts() {
+    isTtsReady = false
+    isInitializingTts = false
+    try {
+      tts?.shutdown()
+    } catch (_: Throwable) {
+      // Ignore shutdown errors
+    } finally {
+      tts = null
+    }
+  }
+
+  private fun stopPlaybackAndCleanup(reason: String, isPaused: Boolean) {
+    val wasLegacy = isLegacyMode
+    val total = sentences.size
+    if (!isPaused && (reason == "stop" || reason == "complete" || reason == "task_removed")) {
+      currentIndex = 0
+    }
+    isPlaybackActive = false
     isRunning = false
+    mainHandler.removeCallbacksAndMessages(null)
+    stopNativeTtsOnly()
     releaseResources()
     stopForegroundCompat()
+
+    if (!wasLegacy && total > 0) {
+      emitState(reason = reason, isPlaying = false, isPaused = isPaused)
+    }
+    if (reason == "stop" || reason == "noisy" || reason == "focus_loss" || reason == "pause" || reason == "task_removed" || wasLegacy) {
+      onStopRequested?.invoke()
+    }
     stopSelf()
   }
 
-  private fun startForegroundCompat(notification: Notification) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      startForeground(
-        NOTIF_ID,
-        notification,
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+  private fun emitState(reason: String, isPlaying: Boolean, isPaused: Boolean) {
+    onStateChanged?.invoke(
+      NativeTtsStateSnapshot(
+        isPlaying = isPlaying,
+        isPaused = isPaused,
+        currentIndex = currentIndex,
+        totalSentences = sentences.size,
+        repeatAll = repeatAll,
+        reason = reason
       )
+    )
+  }
+
+  private fun formatSubtitle(): String {
+    if (sentences.isEmpty()) return currentSubtitle
+    val rateStr = if (speechRate % 1.0f == 0f) {
+      "\${speechRate.toInt()}.0x"
     } else {
-      startForeground(NOTIF_ID, notification)
+      String.format(Locale.US, "%.2fx", speechRate).replace(Regex("0+x$"), "x")
+    }
+    val base = "Câu \${currentIndex + 1}/\${sentences.size} · $rateStr"
+    return if (repeatAll) "$base · Lặp lại" else base
+  }
+
+  private fun startForegroundCompat(notification: Notification) {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        startForeground(
+          NOTIF_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        )
+      } else {
+        startForeground(NOTIF_ID, notification)
+      }
+    } catch (_: Throwable) {
+      // Fall back without type flag if OEM rejects it
+      try {
+        startForeground(NOTIF_ID, notification)
+      } catch (_: Throwable) {
+        // Ignore
+      }
+    }
+  }
+
+  private fun updateNotification() {
+    try {
+      val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      manager?.notify(NOTIF_ID, buildNotification(currentTitle, currentSubtitle))
+    } catch (_: Throwable) {
+      // Ignore notify errors
     }
   }
 
   private fun stopForegroundCompat() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-      stopForeground(STOP_FOREGROUND_REMOVE)
-    } else {
-      @Suppress("DEPRECATION")
-      stopForeground(true)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+      } else {
+        @Suppress("DEPRECATION")
+        stopForeground(true)
+      }
+    } catch (_: Throwable) {
+      // Ignore stopForeground errors
     }
   }
 
@@ -187,12 +633,13 @@ class TtsKeepAliveService : Service() {
       val channel = NotificationChannel(
         CHANNEL_ID,
         CHANNEL_NAME,
-        NotificationManager.IMPORTANCE_LOW
+        NotificationManager.IMPORTANCE_DEFAULT
       ).apply {
         setSound(null, null)
         enableVibration(false)
         enableLights(false)
         setShowBadge(false)
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
       }
       manager.createNotificationChannel(channel)
     }
@@ -201,11 +648,6 @@ class TtsKeepAliveService : Service() {
   private fun buildNotification(title: String, subtitle: String): Notification {
     val resolvedTitle = title.trim().ifEmpty { DEFAULT_TITLE }
     val resolvedSubtitle = subtitle.trim()
-    val smallIcon = if (applicationInfo.icon != 0) {
-      applicationInfo.icon
-    } else {
-      android.R.drawable.ic_media_play
-    }
     val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     } else {
@@ -218,16 +660,25 @@ class TtsKeepAliveService : Service() {
     val stopPendingIntent = PendingIntent.getService(this, 1, stopIntent, piFlags)
 
     val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-      .setSmallIcon(smallIcon)
+      .setSmallIcon(android.R.drawable.ic_media_play)
       .setContentTitle(resolvedTitle)
       .setContentText(resolvedSubtitle)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setSilent(true)
-      .setPriority(NotificationCompat.PRIORITY_LOW)
-      .setCategory(NotificationCompat.CATEGORY_SERVICE)
+      .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+      .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .addAction(android.R.drawable.ic_media_pause, "Dừng", stopPendingIntent)
+
+    mediaSession?.sessionToken?.let { token ->
+      try {
+        // Attach MediaSession token directly so NotificationCompat stays dependency-free
+        builder.extras.putParcelable("android.mediaSession", token)
+      } catch (_: Throwable) {
+        // Ignore extras error
+      }
+    }
 
     val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
       flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -238,6 +689,109 @@ class TtsKeepAliveService : Service() {
     }
 
     return builder.build()
+  }
+
+  private fun setupOrUpdateMediaSession(playing: Boolean) {
+    try {
+      if (mediaSession == null) {
+        mediaSession = MediaSession(this, "JPZHTtsSession").apply {
+          setCallback(object : MediaSession.Callback() {
+            override fun onPause() {
+              stopPlaybackAndCleanup(reason = "pause", isPaused = true)
+            }
+
+            override fun onStop() {
+              stopPlaybackAndCleanup(reason = "stop", isPaused = false)
+            }
+
+            override fun onSkipToNext() {
+              if (sentences.isEmpty()) return
+              if (currentIndex < sentences.size - 1) {
+                currentIndex += 1
+              } else if (repeatAll) {
+                currentIndex = 0
+              } else {
+                stopPlaybackAndCleanup(reason = "complete", isPaused = false)
+                return
+              }
+              currentSubtitle = formatSubtitle()
+              emitState(reason = "progress", isPlaying = true, isPaused = false)
+              speakCurrentSentence()
+            }
+
+            override fun onSkipToPrevious() {
+              if (sentences.isEmpty()) return
+              currentIndex = (currentIndex - 1).coerceAtLeast(0)
+              currentSubtitle = formatSubtitle()
+              emitState(reason = "progress", isPlaying = true, isPaused = false)
+              speakCurrentSentence()
+            }
+          })
+          isActive = true
+        }
+      }
+
+      val metadata = MediaMetadata.Builder()
+        .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+        .putString(MediaMetadata.METADATA_KEY_ARTIST, currentSubtitle)
+        .build()
+      mediaSession?.setMetadata(metadata)
+
+      val stateActions = PlaybackState.ACTION_PAUSE or
+        PlaybackState.ACTION_STOP or
+        PlaybackState.ACTION_SKIP_TO_NEXT or
+        PlaybackState.ACTION_SKIP_TO_PREVIOUS
+      val playbackState = PlaybackState.Builder()
+        .setActions(stateActions)
+        .setState(
+          if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_STOPPED,
+          PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+          speechRate
+        )
+        .build()
+      mediaSession?.setPlaybackState(playbackState)
+      mediaSession?.isActive = playing
+    } catch (_: Throwable) {
+      // Ignore MediaSession failures on stripped ROMs
+    }
+  }
+
+  private fun releaseMediaSession() {
+    try {
+      mediaSession?.isActive = false
+      mediaSession?.release()
+    } catch (_: Throwable) {
+      // Ignore release errors
+    } finally {
+      mediaSession = null
+    }
+  }
+
+  private fun registerNoisyReceiver() {
+    if (noisyReceiverRegistered) return
+    try {
+      val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+      ContextCompat.registerReceiver(
+        this,
+        noisyReceiver,
+        filter,
+        ContextCompat.RECEIVER_NOT_EXPORTED
+      )
+      noisyReceiverRegistered = true
+    } catch (_: Throwable) {
+      noisyReceiverRegistered = false
+    }
+  }
+
+  private fun unregisterNoisyReceiver() {
+    if (!noisyReceiverRegistered) return
+    try {
+      unregisterReceiver(noisyReceiver)
+    } catch (_: Throwable) {
+      // Ignore if already unregistered
+    } finally {
+      noisyReceiverRegistered = false
+    }
   }
 
   private fun acquireOrRefreshWakeLock() {
@@ -301,6 +855,8 @@ class TtsKeepAliveService : Service() {
   }
 
   private fun releaseResources() {
+    unregisterNoisyReceiver()
+    releaseMediaSession()
     try {
       if (wakeLock?.isHeld == true) {
         wakeLock?.release()
@@ -313,14 +869,25 @@ class TtsKeepAliveService : Service() {
   }
 
   companion object {
-    const val CHANNEL_ID = "jpzh_tts_playback"
+    const val CHANNEL_ID = "jpzh_tts_playback_v2"
     const val CHANNEL_NAME = "Phát âm ngoại ngữ"
     const val NOTIF_ID = 4102
     const val ACTION_START = "${pkg}.tts.ACTION_START"
     const val ACTION_UPDATE = "${pkg}.tts.ACTION_UPDATE"
     const val ACTION_STOP = "${pkg}.tts.ACTION_STOP"
+    const val ACTION_START_PLAYBACK = "${pkg}.tts.ACTION_START_PLAYBACK"
+    const val ACTION_PAUSE = "${pkg}.tts.ACTION_PAUSE"
+    const val ACTION_JUMP = "${pkg}.tts.ACTION_JUMP"
+    const val ACTION_SET_RATE = "${pkg}.tts.ACTION_SET_RATE"
+    const val ACTION_SET_REPEAT = "${pkg}.tts.ACTION_SET_REPEAT"
+    const val ACTION_REFRESH_NOTIFICATION = "${pkg}.tts.ACTION_REFRESH_NOTIFICATION"
     const val EXTRA_TITLE = "title"
     const val EXTRA_SUBTITLE = "subtitle"
+    const val EXTRA_START_INDEX = "start_index"
+    const val EXTRA_LANGUAGE = "language"
+    const val EXTRA_RATE = "rate"
+    const val EXTRA_REPEAT_ALL = "repeat_all"
+    const val EXTRA_AUTO_PLAY = "auto_play"
     const val DEFAULT_TITLE = "Đang đọc ngoại ngữ"
     private const val WAKE_LOCK_TAG = "JPZHReader:TtsKeepAlive"
     private const val WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
@@ -329,7 +896,13 @@ class TtsKeepAliveService : Service() {
     var isRunning: Boolean = false
 
     @Volatile
+    var pendingSentences: List<String>? = null
+
+    @Volatile
     var onStopRequested: (() -> Unit)? = null
+
+    @Volatile
+    var onStateChanged: ((NativeTtsStateSnapshot) -> Unit)? = null
   }
 }
 `;
@@ -338,9 +911,11 @@ class TtsKeepAliveService : Service() {
 
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.modules.core.DeviceEventManagerModule
 
 class TtsKeepAliveModule(
@@ -348,9 +923,13 @@ class TtsKeepAliveModule(
 ) : ReactContextBaseJavaModule(reactContext) {
 
   private val stopCallback: () -> Unit = { emitStopEvent() }
+  private val stateCallback: (NativeTtsStateSnapshot) -> Unit = { snapshot ->
+    emitNativeState(snapshot)
+  }
 
   init {
     TtsKeepAliveService.onStopRequested = stopCallback
+    TtsKeepAliveService.onStateChanged = stateCallback
   }
 
   override fun getName(): String = "TtsKeepAlive"
@@ -358,6 +937,9 @@ class TtsKeepAliveModule(
   override fun invalidate() {
     if (TtsKeepAliveService.onStopRequested === stopCallback) {
       TtsKeepAliveService.onStopRequested = null
+    }
+    if (TtsKeepAliveService.onStateChanged === stateCallback) {
+      TtsKeepAliveService.onStateChanged = null
     }
     super.invalidate()
   }
@@ -371,6 +953,145 @@ class TtsKeepAliveModule(
       }
     } catch (_: Throwable) {
       // Ignore if React instance is no longer active
+    }
+  }
+
+  private fun emitNativeState(snapshot: NativeTtsStateSnapshot) {
+    try {
+      if (reactApplicationContext.hasActiveReactInstance()) {
+        val map = Arguments.createMap().apply {
+          putBoolean("isPlaying", snapshot.isPlaying)
+          putBoolean("isPaused", snapshot.isPaused)
+          putInt("currentIndex", snapshot.currentIndex)
+          putInt("totalSentences", snapshot.totalSentences)
+          putBoolean("repeatAll", snapshot.repeatAll)
+          putString("reason", snapshot.reason)
+        }
+        reactApplicationContext
+          .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+          .emit("TtsNativeState", map)
+      }
+    } catch (_: Throwable) {
+      // Ignore if React instance is no longer active
+    }
+  }
+
+  @ReactMethod
+  fun startPlayback(
+    sentences: ReadableArray,
+    startIndex: Int,
+    language: String,
+    rate: Double,
+    title: String,
+    repeatAll: Boolean
+  ) {
+    try {
+      val list = ArrayList<String>(sentences.size())
+      for (i in 0 until sentences.size()) {
+        list.add(if (sentences.isNull(i)) "" else sentences.getString(i) ?: "")
+      }
+      // Pass sentences via companion holder to avoid Android Intent 1MB Binder limit
+      TtsKeepAliveService.pendingSentences = list
+      val intent = Intent(reactApplicationContext, TtsKeepAliveService::class.java).apply {
+        action = TtsKeepAliveService.ACTION_START_PLAYBACK
+        putExtra(TtsKeepAliveService.EXTRA_START_INDEX, startIndex)
+        putExtra(TtsKeepAliveService.EXTRA_LANGUAGE, language)
+        putExtra(TtsKeepAliveService.EXTRA_RATE, rate.toFloat())
+        putExtra(TtsKeepAliveService.EXTRA_TITLE, title)
+        putExtra(TtsKeepAliveService.EXTRA_REPEAT_ALL, repeatAll)
+      }
+      ContextCompat.startForegroundService(reactApplicationContext, intent)
+    } catch (_: Throwable) {
+      TtsKeepAliveService.pendingSentences = null
+    }
+  }
+
+  @ReactMethod
+  fun pausePlayback() {
+    if (!TtsKeepAliveService.isRunning) return
+    try {
+      val intent = Intent(reactApplicationContext, TtsKeepAliveService::class.java).apply {
+        action = TtsKeepAliveService.ACTION_PAUSE
+      }
+      reactApplicationContext.startService(intent)
+    } catch (_: Throwable) {
+      // Ignore pause errors
+    }
+  }
+
+  @ReactMethod
+  fun stopPlayback() {
+    try {
+      val intent = Intent(reactApplicationContext, TtsKeepAliveService::class.java).apply {
+        action = TtsKeepAliveService.ACTION_STOP
+      }
+      if (TtsKeepAliveService.isRunning) {
+        reactApplicationContext.startService(intent)
+      } else {
+        reactApplicationContext.stopService(intent)
+      }
+    } catch (_: Throwable) {
+      // Ignore stop errors
+    }
+  }
+
+  @ReactMethod
+  fun jumpTo(index: Int, autoPlay: Boolean) {
+    if (!TtsKeepAliveService.isRunning && !autoPlay) return
+    try {
+      val intent = Intent(reactApplicationContext, TtsKeepAliveService::class.java).apply {
+        action = TtsKeepAliveService.ACTION_JUMP
+        putExtra(TtsKeepAliveService.EXTRA_START_INDEX, index)
+        putExtra(TtsKeepAliveService.EXTRA_AUTO_PLAY, autoPlay)
+      }
+      if (autoPlay && !TtsKeepAliveService.isRunning) {
+        ContextCompat.startForegroundService(reactApplicationContext, intent)
+      } else {
+        reactApplicationContext.startService(intent)
+      }
+    } catch (_: Throwable) {
+      // Ignore jump errors
+    }
+  }
+
+  @ReactMethod
+  fun setRate(rate: Double) {
+    if (!TtsKeepAliveService.isRunning) return
+    try {
+      val intent = Intent(reactApplicationContext, TtsKeepAliveService::class.java).apply {
+        action = TtsKeepAliveService.ACTION_SET_RATE
+        putExtra(TtsKeepAliveService.EXTRA_RATE, rate.toFloat())
+      }
+      reactApplicationContext.startService(intent)
+    } catch (_: Throwable) {
+      // Ignore rate errors
+    }
+  }
+
+  @ReactMethod
+  fun setRepeatAll(repeatAll: Boolean) {
+    if (!TtsKeepAliveService.isRunning) return
+    try {
+      val intent = Intent(reactApplicationContext, TtsKeepAliveService::class.java).apply {
+        action = TtsKeepAliveService.ACTION_SET_REPEAT
+        putExtra(TtsKeepAliveService.EXTRA_REPEAT_ALL, repeatAll)
+      }
+      reactApplicationContext.startService(intent)
+    } catch (_: Throwable) {
+      // Ignore repeat errors
+    }
+  }
+
+  @ReactMethod
+  fun refreshNotification() {
+    if (!TtsKeepAliveService.isRunning) return
+    try {
+      val intent = Intent(reactApplicationContext, TtsKeepAliveService::class.java).apply {
+        action = TtsKeepAliveService.ACTION_REFRESH_NOTIFICATION
+      }
+      reactApplicationContext.startService(intent)
+    } catch (_: Throwable) {
+      // Ignore notification refresh errors
     }
   }
 
@@ -460,6 +1181,55 @@ function applyMainApplicationChanges(
     : `import ${pkg}.tts.TtsKeepAlivePackage`;
 
   let updated = contents;
+  let injectedPackage = false;
+
+  if (isJava) {
+    if (updated.includes('new TtsKeepAlivePackage()')) {
+      injectedPackage = true;
+    } else {
+      const javaPackagesRegex =
+        /(List<ReactPackage>\s+packages\s*=\s*new\s+PackageList\(this\)\.getPackages\(\);)/;
+      if (javaPackagesRegex.test(updated)) {
+        updated = updated.replace(
+          javaPackagesRegex,
+          `$1\n      packages.add(new TtsKeepAlivePackage());`
+        );
+        injectedPackage = true;
+      }
+    }
+  } else {
+    if (
+      updated.includes('add(TtsKeepAlivePackage())') ||
+      updated.includes('packages.add(TtsKeepAlivePackage())')
+    ) {
+      injectedPackage = true;
+    } else {
+      // RN 0.74+ Kotlin template: PackageList(this).packages.apply { ... }
+      const ktApplyRegex = /(PackageList\(this\)\.packages\.apply\s*\{)/;
+      // Expo SDK 52 Kotlin template: val packages = PackageList(this).packages
+      const ktValRegex = /(val\s+packages\s*=\s*PackageList\(this\)\.packages\b)/;
+
+      if (ktApplyRegex.test(updated)) {
+        updated = updated.replace(
+          ktApplyRegex,
+          `$1\n              add(TtsKeepAlivePackage())`
+        );
+        injectedPackage = true;
+      } else if (ktValRegex.test(updated)) {
+        updated = updated.replace(
+          ktValRegex,
+          `$1\n            packages.add(TtsKeepAlivePackage())`
+        );
+        injectedPackage = true;
+      }
+    }
+  }
+
+  if (!injectedPackage) {
+    throw new Error(
+      `withBackgroundTts: Failed to register TtsKeepAlivePackage in MainApplication.${isJava ? 'java' : 'kt'}. Unrecognized PackageList template.`
+    );
+  }
 
   if (!updated.includes(importLine)) {
     const packageDeclRegex = /^package\s+[^\r\n]+/m;
@@ -470,27 +1240,6 @@ function applyMainApplicationChanges(
       );
     } else {
       updated = `${importLine}\n${updated}`;
-    }
-  }
-
-  if (isJava) {
-    if (!updated.includes('new TtsKeepAlivePackage()')) {
-      const javaPackagesRegex =
-        /(List<ReactPackage>\s+packages\s*=\s*new\s+PackageList\(this\)\.getPackages\(\);)/;
-      if (javaPackagesRegex.test(updated)) {
-        updated = updated.replace(
-          javaPackagesRegex,
-          `$1\n      packages.add(new TtsKeepAlivePackage());`
-        );
-      }
-    }
-  } else if (!updated.includes('add(TtsKeepAlivePackage())')) {
-    const ktPackagesRegex = /(PackageList\(this\)\.packages\.apply\s*\{)/;
-    if (ktPackagesRegex.test(updated)) {
-      updated = updated.replace(
-        ktPackagesRegex,
-        `$1\n              add(TtsKeepAlivePackage())`
-      );
     }
   }
 

@@ -13,7 +13,7 @@ import {
   View,
   ViewToken,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JsStack } from '../../src/ui/navigation/JsStack';
 import { Ionicons } from '@expo/vector-icons';
@@ -226,6 +226,9 @@ const IsolatedTTSBar = React.memo(function IsolatedTTSBar({
     player.stop();
     onStopComplete();
   }, [player, onStopComplete]);
+  const handleToggleRepeat = useCallback(() => {
+    player.toggleRepeatAll();
+  }, [player]);
   const handleSelectRate = useCallback(
     (rate: number) => player.setRate(rate),
     [player]
@@ -241,6 +244,7 @@ const IsolatedTTSBar = React.memo(function IsolatedTTSBar({
       onPrev={handlePrev}
       onNext={handleNext}
       onStop={handleStop}
+      onToggleRepeat={handleToggleRepeat}
       onSelectRate={handleSelectRate}
       onSelectFontSize={onSelectFontSize}
     />
@@ -659,9 +663,9 @@ export default function ArticleReaderScreen() {
       flattened.map((item) => item.sentence.text),
       article.script,
       {
+        title: article.title,
         startIndex: initialSentIdx,
         rate: settings.defaultTtsRate,
-        title: article.title,
         onSentenceChange: (idx) => {
           setActiveSentenceIdx(idx);
         },
@@ -753,6 +757,17 @@ export default function ArticleReaderScreen() {
       sub.remove();
     };
   }, [persistBookProgress]);
+
+  // Auto-stop TTS whenever the user leaves this article/chapter screen
+  // (screen lock keeps the route focused so background playback continues uninterrupted)
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        playerRef.current?.stop();
+        setActiveSentenceIdx(null);
+      };
+    }, [])
+  );
 
   // Stop TTS, flush latest book reading position & bumpDataVersion on unmount
   useEffect(() => {

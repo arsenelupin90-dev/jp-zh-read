@@ -639,12 +639,14 @@ export interface TTSPlayerState {
   currentIndex: number;
   totalSentences: number;
   rate: number;
+  repeatAll: boolean;
 }
 
 export interface TTSPlayerOptions {
   startIndex?: number;
   rate?: number;
   title?: string;
+  repeatAll?: boolean;
   onSentenceChange?: (index: number) => void;
   onStateChange?: (state: TTSPlayerState) => void;
   onComplete?: () => void;

@@ -106,9 +106,19 @@ export {
   ttsService,
 } from './tts/ttsService';
 export {
+  hasNativeTtsPlayer,
+  nativeStartPlayback,
+  nativePausePlayback,
+  nativeStopPlayback,
+  nativeJumpTo,
+  nativeSetRate,
+  nativeSetRepeatAll,
+  nativeRefreshNotification,
+  subscribeNativeTtsState,
   startBackgroundTts,
   updateBackgroundTts,
   stopBackgroundTts,
   subscribeBackgroundTtsStop,
   ensureTtsNotificationPermission,
+  type NativeTtsStateEvent,
 } from './tts/backgroundTts';

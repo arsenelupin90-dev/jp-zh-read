@@ -557,7 +557,41 @@ describe('withBackgroundTts Expo config plugin helpers', () => {
     });
   });
 
-  test('applyMainApplicationChanges injects import and package registration once in Kotlin', () => {
+  test('applyMainApplicationChanges injects import and package registration once in Expo SDK 52 Kotlin, RN 0.74+ Kotlin, and Java, and throws on unknown templates', () => {
+    const expoSdk52Kt = `package com.jpzh.newsreader
+
+import android.app.Application
+import com.facebook.react.PackageList
+import com.facebook.react.ReactApplication
+import com.facebook.react.ReactNativeHost
+import com.facebook.react.ReactPackage
+
+class MainApplication : Application(), ReactApplication {
+  override val reactNativeHost: ReactNativeHost =
+    object : ReactNativeHost(this) {
+      override fun getPackages(): List<ReactPackage> {
+        val packages = PackageList(this).packages
+        return packages
+      }
+    }
+}
+`;
+    const sdk52Once = withBackgroundTts.applyMainApplicationChanges(
+      expoSdk52Kt,
+      'com.jpzh.newsreader',
+      'kt'
+    );
+    const sdk52Twice = withBackgroundTts.applyMainApplicationChanges(
+      sdk52Once,
+      'com.jpzh.newsreader',
+      'kt'
+    );
+    expect(
+      countOccurrences(sdk52Twice, 'import com.jpzh.newsreader.tts.TtsKeepAlivePackage')
+    ).toBe(1);
+    expect(countOccurrences(sdk52Twice, 'packages.add(TtsKeepAlivePackage())')).toBe(1);
+    expect(sdk52Twice).toBe(sdk52Once);
+
     const sampleKt = `package com.example.reader
 
 import android.app.Application
@@ -593,6 +627,190 @@ class MainApplication : Application(), ReactApplication {
     ).toBe(1);
     expect(countOccurrences(twice, 'add(TtsKeepAlivePackage())')).toBe(1);
     expect(twice).toBe(once);
+
+    const sampleJava = `package com.example.java;
+
+import com.facebook.react.PackageList;
+import com.facebook.react.ReactPackage;
+import java.util.List;
+
+public class MainApplication {
+  protected List<ReactPackage> getPackages() {
+    List<ReactPackage> packages = new PackageList(this).getPackages();
+    return packages;
+  }
+}
+`;
+    const javaOnce = withBackgroundTts.applyMainApplicationChanges(
+      sampleJava,
+      'com.example.java',
+      'java'
+    );
+    const javaTwice = withBackgroundTts.applyMainApplicationChanges(
+      javaOnce,
+      'com.example.java',
+      'java'
+    );
+    expect(
+      countOccurrences(javaTwice, 'import com.example.java.tts.TtsKeepAlivePackage;')
+    ).toBe(1);
+    expect(countOccurrences(javaTwice, 'packages.add(new TtsKeepAlivePackage());')).toBe(1);
+    expect(javaTwice).toBe(javaOnce);
+
+    expect(() =>
+      withBackgroundTts.applyMainApplicationChanges(
+        'package com.unknown\nclass MainApplication {}',
+        'com.unknown',
+        'kt'
+      )
+    ).toThrow(/Unrecognized PackageList template/);
+  });
+
+  test('SentenceTTSPlayer delegates to native Android TTS service with repeatAll, rate, noisy/focus-loss stop, and permission refresh', async () => {
+    const startPlaybackMock = jest.fn();
+    const pausePlaybackMock = jest.fn();
+    const stopPlaybackMock = jest.fn();
+    const jumpToMock = jest.fn();
+    const setRateMock = jest.fn();
+    const setRepeatAllMock = jest.fn();
+    const refreshNotificationMock = jest.fn();
+    const removeSubMock = jest.fn();
+    let nativeStateListener: ((payload: Record<string, unknown>) => void) | null = null;
+    const emitNativeState = (payload: Record<string, unknown>) => {
+      nativeStateListener?.(payload);
+    };
+    const addListenerMock = jest.fn(
+      (eventName: string, listener: (payload: Record<string, unknown>) => void) => {
+        if (eventName === 'TtsNativeState') {
+          nativeStateListener = listener;
+        }
+        return { remove: removeSubMock };
+      }
+    );
+
+    let resolvePermission!: (val: string) => void;
+    const permissionPromise = new Promise<string>((resolve) => {
+      resolvePermission = resolve;
+    });
+
+    jest.resetModules();
+    jest.doMock(
+      'react-native',
+      () => ({
+        Platform: { OS: 'android', Version: 34 },
+        NativeModules: {
+          TtsKeepAlive: {
+            startPlayback: startPlaybackMock,
+            pausePlayback: pausePlaybackMock,
+            stopPlayback: stopPlaybackMock,
+            jumpTo: jumpToMock,
+            setRate: setRateMock,
+            setRepeatAll: setRepeatAllMock,
+            refreshNotification: refreshNotificationMock,
+          },
+        },
+        DeviceEventEmitter: {
+          addListener: addListenerMock,
+        },
+        PermissionsAndroid: {
+          PERMISSIONS: { POST_NOTIFICATIONS: 'android.permission.POST_NOTIFICATIONS' },
+          RESULTS: { GRANTED: 'granted' },
+          check: jest.fn(() => Promise.resolve(false)),
+          request: jest.fn(() => permissionPromise),
+        },
+      }),
+      { virtual: true }
+    );
+
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { SentenceTTSPlayer } = require('../tts/ttsService') as typeof import('../tts/ttsService');
+    const player = new SentenceTTSPlayer();
+    const seenIndices: number[] = [];
+    const onComplete = jest.fn();
+
+    player.configure(['一文目。', '二文目。', '三文目。'], 'ja', {
+      title: 'Chương 1',
+      rate: 1.0,
+      repeatAll: false,
+      onSentenceChange: (idx) => seenIndices.push(idx),
+      onComplete,
+    });
+    stopPlaybackMock.mockClear();
+
+    player.play();
+    expect(startPlaybackMock).toHaveBeenCalledWith(
+      ['一文目。', '二文目。', '三文目。'],
+      0,
+      'ja-JP',
+      1.0,
+      'Chương 1',
+      false
+    );
+    expect(player.getState().isPlaying).toBe(true);
+
+    // Grant notification permission asynchronously -> triggers refreshNotification()
+    resolvePermission('granted');
+    await flushMicrotasks();
+    expect(refreshNotificationMock).toHaveBeenCalledTimes(1);
+
+    // Toggle repeat & change rate natively
+    player.setRepeatAll(true);
+    expect(setRepeatAllMock).toHaveBeenCalledWith(true);
+    expect(player.getState().repeatAll).toBe(true);
+
+    player.setRate(1.5);
+    expect(setRateMock).toHaveBeenCalledWith(1.5);
+
+    // Native progress update advances cursor
+    emitNativeState({
+      isPlaying: true,
+      isPaused: false,
+      currentIndex: 2,
+      totalSentences: 3,
+      repeatAll: true,
+      reason: 'progress',
+    });
+    expect(player.getState().currentIndex).toBe(2);
+    expect(seenIndices).toContain(2);
+
+    // Pressing next on last sentence while repeatAll is true wraps to 0
+    player.next();
+    expect(jumpToMock).toHaveBeenLastCalledWith(0, true);
+    expect(player.getState().currentIndex).toBe(0);
+
+    // Headphone disconnect ("noisy") auto-pauses cleanly
+    emitNativeState({
+      isPlaying: false,
+      isPaused: true,
+      currentIndex: 0,
+      totalSentences: 3,
+      repeatAll: true,
+      reason: 'noisy',
+    });
+    expect(player.getState().isPlaying).toBe(false);
+    expect(player.getState().isPaused).toBe(true);
+    expect(removeSubMock).toHaveBeenCalledTimes(1);
+
+    // Resume then complete
+    player.play();
+    emitNativeState({
+      isPlaying: false,
+      isPaused: false,
+      currentIndex: 0,
+      totalSentences: 3,
+      repeatAll: false,
+      reason: 'complete',
+    });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(player.getState().isPlaying).toBe(false);
+
+    // Pause and Stop call native methods
+    player.play();
+    player.pause();
+    expect(pausePlaybackMock).toHaveBeenCalledTimes(1);
+    player.play();
+    player.stop();
+    expect(stopPlaybackMock).toHaveBeenCalledTimes(1);
   });
 
   test('getKotlinSourceFiles returns valid Kotlin files with balanced braces and required Android/RN APIs', () => {
@@ -614,6 +832,14 @@ class MainApplication : Application(), ReactApplication {
     const serviceKt = files['TtsKeepAliveService.kt'];
     expect(serviceKt).toContain('FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK');
     expect(serviceKt).toContain('PARTIAL_WAKE_LOCK');
+    expect(serviceKt).toContain('TextToSpeech');
+    expect(serviceKt).toContain('UtteranceProgressListener');
+    expect(serviceKt).toContain('MediaSession');
+    expect(serviceKt).toContain('ACTION_AUDIO_BECOMING_NOISY');
+    expect(serviceKt).toContain('AUDIOFOCUS_LOSS');
+    expect(serviceKt).toContain('jpzh_tts_playback_v2');
+    expect(serviceKt).toContain('android.R.drawable.ic_media_play');
+    expect(serviceKt).toContain('pendingSentences');
     expect(serviceKt).toContain('onTaskRemoved');
     expect(serviceKt).toContain('START_NOT_STICKY');
     for (const imp of [
@@ -622,16 +848,27 @@ class MainApplication : Application(), ReactApplication {
       'import android.app.NotificationManager',
       'import android.app.PendingIntent',
       'import android.app.Service',
+      'import android.content.BroadcastReceiver',
       'import android.content.Context',
       'import android.content.Intent',
+      'import android.content.IntentFilter',
       'import android.content.pm.ServiceInfo',
       'import android.media.AudioAttributes',
       'import android.media.AudioFocusRequest',
       'import android.media.AudioManager',
+      'import android.media.MediaMetadata',
+      'import android.media.session.MediaSession',
+      'import android.media.session.PlaybackState',
       'import android.os.Build',
+      'import android.os.Bundle',
+      'import android.os.Handler',
       'import android.os.IBinder',
+      'import android.os.Looper',
       'import android.os.PowerManager',
+      'import android.speech.tts.TextToSpeech',
+      'import android.speech.tts.UtteranceProgressListener',
       'import androidx.core.app.NotificationCompat',
+      'import androidx.core.content.ContextCompat',
     ]) {
       expect(serviceKt).toContain(imp);
     }
@@ -640,15 +877,25 @@ class MainApplication : Application(), ReactApplication {
     for (const imp of [
       'import android.content.Intent',
       'import androidx.core.content.ContextCompat',
+      'import com.facebook.react.bridge.Arguments',
       'import com.facebook.react.bridge.ReactApplicationContext',
       'import com.facebook.react.bridge.ReactContextBaseJavaModule',
       'import com.facebook.react.bridge.ReactMethod',
+      'import com.facebook.react.bridge.ReadableArray',
       'import com.facebook.react.modules.core.DeviceEventManagerModule',
     ]) {
       expect(moduleKt).toContain(imp);
     }
     expect(moduleKt).toContain('"TtsKeepAlive"');
     expect(moduleKt).toContain('"TtsKeepAliveStop"');
+    expect(moduleKt).toContain('"TtsNativeState"');
+    expect(moduleKt).toContain('fun startPlayback(');
+    expect(moduleKt).toContain('fun pausePlayback()');
+    expect(moduleKt).toContain('fun stopPlayback()');
+    expect(moduleKt).toContain('fun jumpTo(');
+    expect(moduleKt).toContain('fun setRate(');
+    expect(moduleKt).toContain('fun setRepeatAll(');
+    expect(moduleKt).toContain('fun refreshNotification()');
 
     const packageKt = files['TtsKeepAlivePackage.kt'];
     for (const imp of [
