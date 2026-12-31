@@ -18,6 +18,7 @@ from pipeline.src.models import (
     validate_content_pack,
     validate_manifest,
 )
+from pipeline.src.nlp.de_analyzer import GermanAnalyzer
 from pipeline.src.nlp.ja_analyzer import JapaneseAnalyzer
 from pipeline.src.nlp.zh_analyzer import ChineseAnalyzer
 from pipeline.src.translator import TranslatorService
@@ -27,9 +28,11 @@ logger = logging.getLogger(__name__)
 VOCAB_ENRICHMENT_PACK_ID = "pack_vocab_enrichment"
 ZH_LEVEL_ORDER = ("HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "HSK7-9")
 JA_LEVEL_ORDER = ("N5", "N4", "N3", "N2", "N1")
+DE_LEVEL_ORDER = ("A1", "A2", "B1", "B2", "C1", "C2")
 
 _DIGIT_RE = re.compile(r"[0-9０-９]")
 _CJK_KANA_RE = re.compile(r"[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]")
+_DE_LETTER_RE = re.compile(r"[A-Za-zÄÖÜäöüß]")
 _EXCLUDED_UNLEVELED_POS = frozenset({
     "proper_noun",
     "name",
@@ -47,12 +50,22 @@ def should_exclude_from_vocab(
     surface: str,
     pos: str,
     level: Optional[str],
+    language: Optional[str] = None,
 ) -> bool:
-    """Exclude digits/numbers, pure Latin/ASCII tokens, and non-leveled proper nouns/symbols."""
-    if _DIGIT_RE.search(lemma or "") or _DIGIT_RE.search(surface or ""):
+    """Exclude digits/numbers, junk/URLs/emails, non-CJK tokens (for JA/ZH), and non-leveled proper nouns/symbols."""
+    lem = lemma or ""
+    surf = surface or ""
+    if _DIGIT_RE.search(lem) or _DIGIT_RE.search(surf):
         return True
-    if not _CJK_KANA_RE.search(lemma or "") or not _CJK_KANA_RE.search(surface or ""):
-        return True
+    if language == "de":
+        if not _DE_LETTER_RE.search(lem) or not _DE_LETTER_RE.search(surf):
+            return True
+        low_s = surf.lower()
+        if "://" in low_s or low_s.startswith("www.") or ("@" in low_s and "." in low_s):
+            return True
+    else:
+        if not _CJK_KANA_RE.search(lem) or not _CJK_KANA_RE.search(surf):
+            return True
     if level is None and (pos or "") in _EXCLUDED_UNLEVELED_POS:
         return True
     return False
@@ -75,6 +88,8 @@ def compute_level_summary(
 
     if language == "ja" or any(k.startswith("N") for k in positive):
         canonical = JA_LEVEL_ORDER
+    elif language == "de" or any(k in DE_LEVEL_ORDER for k in positive):
+        canonical = DE_LEVEL_ORDER
     else:
         canonical = ZH_LEVEL_ORDER
 
@@ -159,11 +174,13 @@ class Packager:
         translator: Optional[TranslatorService] = None,
         ja_analyzer: Optional[JapaneseAnalyzer] = None,
         zh_analyzer: Optional[ChineseAnalyzer] = None,
+        de_analyzer: Optional[GermanAnalyzer] = None,
     ) -> None:
         self.dict_lookup = dict_lookup or DictionaryLookup()
         self.translator = translator
         self.ja_analyzer = ja_analyzer or JapaneseAnalyzer()
         self.zh_analyzer = zh_analyzer or ChineseAnalyzer()
+        self.de_analyzer = de_analyzer or GermanAnalyzer()
 
     def process_article(
         self,
@@ -174,7 +191,7 @@ class Packager:
     ) -> Dict[str, Any]:
         """Run NLP, dictionary lookup, Hán-Việt, and Vietnamese translation on one article."""
         seen_vocab_levels: Dict[str, str] = {}
-        lang_src = raw.script  # "ja" | "zh-Hans" | "zh-Hant"
+        lang_src = raw.script  # "ja" | "zh-Hans" | "zh-Hant" | "de"
 
         # Split all paragraphs into sentences first so we can batch-translate cleanly
         para_sentences: List[List[str]] = []
@@ -182,6 +199,8 @@ class Packager:
         for ptext in raw.paragraphs:
             if raw.language == "ja":
                 sents = self.ja_analyzer.split_sentences(ptext)
+            elif raw.language == "de":
+                sents = self.de_analyzer.split_sentences(ptext)
             else:
                 sents = self.zh_analyzer.split_sentences(ptext)
             para_sentences.append(sents)
@@ -246,6 +265,50 @@ class Packager:
                             "s": tok.surface,
                             "l": tok.lemma,
                             "r": tok.reading or entry.get("reading", ""),
+                            "p": False,
+                            "lvl": lvl,
+                            "vid": vid,
+                        })
+                elif raw.language == "de":
+                    analyzed_de = self.de_analyzer.tokenize(stext)
+                    for tok in analyzed_de:
+                        if tok.is_punct:
+                            tokens_out.append({
+                                "s": tok.surface,
+                                "l": tok.lemma,
+                                "r": "",
+                                "p": True,
+                                "lvl": None,
+                                "vid": None,
+                            })
+                            continue
+                        entry = self.dict_lookup.lookup_de(tok.lemma, default_pos=tok.pos)
+                        canonical_lemma = entry["lemma"]
+                        vid = f"de:{canonical_lemma}"
+                        if vid in vocab:
+                            entry = vocab[vid]
+                        lvl = entry.get("level")
+                        pos_for_check = tok.pos if tok.pos in _EXCLUDED_UNLEVELED_POS else (entry.get("pos") or tok.pos)
+                        if should_exclude_from_vocab(canonical_lemma, tok.surface, pos_for_check, lvl, language="de") or should_exclude_from_vocab(
+                            canonical_lemma, tok.surface, entry.get("pos") or "", lvl, language="de"
+                        ):
+                            tokens_out.append({
+                                "s": tok.surface,
+                                "l": canonical_lemma,
+                                "r": "",
+                                "p": False,
+                                "lvl": None,
+                                "vid": None,
+                            })
+                            continue
+                        if vid not in vocab:
+                            vocab[vid] = entry
+                        if lvl and vid not in seen_vocab_levels:
+                            seen_vocab_levels[vid] = lvl
+                        tokens_out.append({
+                            "s": tok.surface,
+                            "l": canonical_lemma,
+                            "r": "",
                             "p": False,
                             "lvl": lvl,
                             "vid": vid,
@@ -454,3 +517,69 @@ def write_pack_and_manifest(
         sample_out.write_text(json.dumps(pack, ensure_ascii=False, indent=2), encoding="utf-8")
 
     return pack_path, manifest_path
+
+
+def rebuild_manifest_from_packs(
+    out_dir: Path,
+    max_packs_in_manifest: int = 30,
+) -> Path:
+    """Rebuild manifest.json deterministically from all packs/pack_*.json.gz files."""
+    out_dir = Path(out_dir)
+    packs_dir = out_dir / "packs"
+    manifest_path = out_dir / "manifest.json"
+
+    existing_dates: Dict[str, str] = {}
+    if manifest_path.exists():
+        try:
+            old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for p in old_manifest.get("packs", []):
+                pid = p.get("id")
+                pdate = p.get("date")
+                if pid and pdate:
+                    existing_dates[str(pid)] = str(pdate)
+        except Exception as exc:
+            logger.warning("Could not read existing manifest.json (%s); rebuilding dates from packs.", exc)
+
+    pinned_enrichment: Optional[Dict[str, Any]] = None
+    news_entries: List[Dict[str, Any]] = []
+
+    if packs_dir.exists():
+        for pack_path in sorted(packs_dir.glob("pack_*.json.gz")):
+            gz_bytes = pack_path.read_bytes()
+            data = json.loads(gzip.decompress(gz_bytes).decode("utf-8"))
+            pack_id = str(data.get("pack_id") or pack_path.name.replace(".json.gz", ""))
+            articles = data.get("articles") or []
+            if pack_id == VOCAB_ENRICHMENT_PACK_ID:
+                date_str = existing_dates.get(pack_id) or (
+                    data.get("generated_at") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                )[:10]
+            else:
+                date_str = pack_id.replace("pack_", "")
+
+            entry = {
+                "id": pack_id,
+                "date": date_str,
+                "url": f"packs/{pack_path.name}",
+                "sha256": hashlib.sha256(gz_bytes).hexdigest(),
+                "article_count": len(articles),
+                "size_bytes": len(gz_bytes),
+                "languages": sorted({a["script"] for a in articles if isinstance(a, dict) and a.get("script")}),
+            }
+            if pack_id == VOCAB_ENRICHMENT_PACK_ID:
+                pinned_enrichment = entry
+            else:
+                news_entries.append(entry)
+
+    news_entries.sort(key=lambda p: p.get("date", ""), reverse=True)
+    capped_news = news_entries[:max_packs_in_manifest]
+    merged_packs = ([pinned_enrichment] if pinned_enrichment is not None else []) + capped_news
+
+    manifest = {
+        "schema_version": SCHEMA_VERSION,
+        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "packs": merged_packs,
+    }
+    validate_manifest(manifest)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return manifest_path

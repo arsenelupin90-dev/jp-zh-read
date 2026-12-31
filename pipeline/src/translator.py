@@ -20,6 +20,7 @@ DEFAULT_BACKENDS = ("gtx", "deep_translator", "mymemory")
 BATCH_MAX_CHARS = 900
 RATE_LIMIT_KEYWORDS = ("too many requests", "429", "sorry", "captcha", "quota", "limit exceeded")
 _PURE_ASCII_OR_NUM_RE = re.compile(r"^[0-9A-Za-z._%+/:,\-\s]+$")
+_PURE_NUM_OR_PUNCT_RE = re.compile(r"^[0-9._%+/:,\-\s]+$")
 
 
 def _vocab_backfill_priority(entry: dict) -> int:
@@ -127,6 +128,8 @@ class TranslatorService:
     def _normalize_src_lang(lang: str) -> str:
         if lang == "ja":
             return "ja"
+        if lang == "de":
+            return "de"
         if lang in ("zh-Hans", "zh", "zh-CN"):
             return "zh-CN"
         if lang in ("zh-Hant", "zh-TW"):
@@ -399,10 +402,16 @@ class TranslatorService:
                 src_lang = "en"
             else:
                 lemma = (entry.get("lemma") or "").strip()
-                if not lemma or len(lemma) > 12 or _PURE_ASCII_OR_NUM_RE.match(lemma):
-                    continue
+                entry_lang = entry.get("language")
+                if entry_lang == "de":
+                    if not lemma or len(lemma) > 24 or _PURE_NUM_OR_PUNCT_RE.match(lemma):
+                        continue
+                    src_lang = "de"
+                else:
+                    if not lemma or len(lemma) > 12 or _PURE_ASCII_OR_NUM_RE.match(lemma):
+                        continue
+                    src_lang = "ja" if entry_lang == "ja" else "zh-CN"
                 src_text = lemma
-                src_lang = "ja" if entry.get("language") == "ja" else "zh-CN"
             if not src_text:
                 continue
 
@@ -486,10 +495,16 @@ class TranslatorService:
         for vkey, entry in prioritized_items:
             if entry.get("meanings_en"):
                 continue
-            lemma = (entry.get("simplified") or entry.get("lemma") or "").strip() if entry.get("language") == "zh" else (entry.get("lemma") or "").strip()
-            if not lemma or len(lemma) > 12 or _PURE_ASCII_OR_NUM_RE.match(lemma):
-                continue
-            src_lang = "ja" if entry.get("language") == "ja" else "zh-CN"
+            entry_lang = entry.get("language")
+            lemma = (entry.get("simplified") or entry.get("lemma") or "").strip() if entry_lang == "zh" else (entry.get("lemma") or "").strip()
+            if entry_lang == "de":
+                if not lemma or len(lemma) > 24 or _PURE_NUM_OR_PUNCT_RE.match(lemma):
+                    continue
+                src_lang = "de"
+            else:
+                if not lemma or len(lemma) > 12 or _PURE_ASCII_OR_NUM_RE.match(lemma):
+                    continue
+                src_lang = "ja" if entry_lang == "ja" else "zh-CN"
 
             # Populate free cache hits without spending new lookup budget
             cached = self._cache_get(self._normalize_src_lang(src_lang), lemma)

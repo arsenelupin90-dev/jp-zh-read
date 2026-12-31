@@ -1,4 +1,7 @@
 import {
+  AiExtractedVocab,
+  AppSettings,
+  GeminiApiKeyEntry,
   Language,
   ScriptType,
   Sentence,
@@ -6,6 +9,8 @@ import {
   SentenceClause,
   SentenceGrammarPoint,
   Token,
+  VocabEntry,
+  VocabLevel,
 } from '../types';
 
 export function makeSentenceAnalysisKey(
@@ -333,10 +338,179 @@ const ZH_GRAMMAR_RULES: GrammarPatternRule[] = [
   },
 ];
 
+const DE_GRAMMAR_RULES: GrammarPatternRule[] = [
+  {
+    pattern: 'um … zu + Infinitiv',
+    level: 'A2',
+    explanation: 'Cấu trúc chỉ mục đích "để (làm gì đó)" khi hai vế có cùng chủ ngữ.',
+    test: (t) => /\bum\b[^.!?]{1,80}\bzu\b\s+\p{L}+/iu.test(t),
+  },
+  {
+    pattern: 'ohne … zu + Infinitiv',
+    level: 'B1',
+    explanation: 'Diễn tả hành động "mà không (làm gì đó)".',
+    test: (t) => /\bohne\b[^.!?]{1,80}\bzu\b\s+\p{L}+/iu.test(t),
+  },
+  {
+    pattern: 'anstatt / statt … zu + Infinitiv',
+    level: 'B1',
+    explanation: 'Diễn tả sự thay thế "thay vì (làm gì đó)".',
+    test: (t) => /\b(an)?statt\b[^.!?]{1,80}\bzu\b\s+\p{L}+/iu.test(t),
+  },
+  {
+    pattern: 'zu + Infinitiv',
+    level: 'A2',
+    explanation: 'Mệnh đề nguyên mẫu có zu đứng sau động từ/tính từ (ví dụ: versuchen zu…, wichtig … zu…).',
+    test: (t) => /\bzu\s+[a-zäöüß]+(?:en|n)\b/.test(t),
+  },
+  {
+    pattern: 'weil (Mệnh đề nguyên nhân)',
+    level: 'A2',
+    explanation: 'Liên từ phụ thuộc chỉ lý do ("bởi vì…"); động từ chia bị đẩy xuống cuối mệnh đề phụ.',
+    test: (t) => /\bweil\b/i.test(t),
+  },
+  {
+    pattern: 'dass (Mệnh đề danh từ)',
+    level: 'A2',
+    explanation: 'Liên từ phụ thuộc "rằng / việc rằng…"; động từ chia đứng ở cuối mệnh đề phụ.',
+    test: (t) => /\bdass\b/i.test(t),
+  },
+  {
+    pattern: 'wenn (Nếu / Khi)',
+    level: 'A2',
+    explanation: 'Mệnh đề điều kiện hoặc thời gian lặp lại ("nếu… / mỗi khi…"); động từ chia đẩy về cuối.',
+    test: (t) => /\bwenn\b/i.test(t),
+  },
+  {
+    pattern: 'obwohl (Mặc dù)',
+    level: 'B1',
+    explanation: 'Liên từ nhượng bộ ("mặc dù…"); động từ chia đứng ở cuối mệnh đề phụ.',
+    test: (t) => /\bobwohl\b/i.test(t),
+  },
+  {
+    pattern: 'als (Khi quá khứ / So sánh hơn)',
+    level: 'A2',
+    explanation: 'Chỉ thời điểm một lần trong quá khứ ("khi…") hoặc dùng sau tính từ so sánh hơn ("hơn…").',
+    test: (t) => /\bals\b/i.test(t),
+  },
+  {
+    pattern: 'Perfekt (haben/sein + Partizip II)',
+    level: 'A2',
+    explanation: 'Thì quá khứ hoàn thành phổ biến nhất trong giao tiếp tiếng Đức (trợ động từ ở vị trí 2, phân từ II cuối câu).',
+    test: (t) =>
+      /\b(habe|hast|hat|haben|habt|bin|bist|ist|sind|seid)\b[^.!?]{1,80}\b(ge\p{L}{2,}(t|en)|\p{L}+iert)\b/iu.test(t),
+  },
+  {
+    pattern: 'Modalverben (können, müssen, wollen…)',
+    level: 'A1',
+    explanation: 'Động từ khuyết thiếu (chia ở vị trí 2) đi kèm động từ nguyên mẫu ở cuối câu.',
+    test: (t) =>
+      /\b(kann|kannst|können|könnt|konnte|konnten|muss|musst|müssen|müsst|musste|will|willst|wollen|wollt|wollte|darf|darfst|dürfen|dürft|durfte|soll|sollst|sollen|sollt|sollte|mag|magst|mögen|mögt|möchte|möchtest|möchten|möchtet)\b/i.test(t),
+  },
+  {
+    pattern: 'werden (Tương lai / Bị động / Trở nên)',
+    level: 'A2',
+    explanation: 'Dùng để tạo thì tương lai (werden + Infinitiv), câu bị động (werden + Partizip II) hoặc nghĩa "trở nên".',
+    test: (t) => /\b(werde|wirst|wird|werden|werdet|wurde|wurden|wurdest|worden)\b/i.test(t),
+  },
+  {
+    pattern: 'nicht / kein (Phủ định)',
+    level: 'A1',
+    explanation: 'Phủ định trong tiếng Đức: dùng kein- trước danh từ không mạo từ/mạo từ bất định, dùng nicht cho động từ/tính từ.',
+    test: (t) => /\b(nicht|kein|keine|keinen|keinem|keiner|keines)\b/i.test(t),
+  },
+  {
+    pattern: 'es gibt / gibt es',
+    level: 'A1',
+    explanation: 'Cấu trúc chỉ sự tồn tại ("có…"), danh từ đi sau luôn ở cách đối cách (Akkusativ).',
+    test: (t) => /\b(es\s+(gibt|gab)|gibt\s+es|gab\s+es)\b/i.test(t),
+  },
+  {
+    pattern: 'am + Superlativ',
+    level: 'A2',
+    explanation: 'Cấu trúc so sánh nhất với trạng từ/tính từ vị ngữ ("nhất": am größten, am besten…).',
+    test: (t) => /\bam\s+[a-zäöüß]{2,}(?:sten|ten)\b/i.test(t),
+  },
+  {
+    pattern: 'seit (Từ khi — tiếp diễn)',
+    level: 'A2',
+    explanation: 'Chỉ hành động bắt đầu trong quá khứ và vẫn kéo dài đến hiện tại; giới từ seit luôn đi với Dativ.',
+    test: (t) => /\bseit(dem)?\b/i.test(t),
+  },
+  {
+    pattern: 'trotz (Mặc dù — giới từ)',
+    level: 'B1',
+    explanation: 'Giới từ chỉ sự tương phản ("bất chấp / mặc dù…"), đi với Genitiv (hoặc Dativ trong văn nói).',
+    test: (t) => /\btrotz\b/i.test(t),
+  },
+  {
+    pattern: 'wegen (Bởi vì — giới từ)',
+    level: 'B1',
+    explanation: 'Giới từ chỉ nguyên nhân ("vì / do…"), chuẩn mực đi với Genitiv (văn nói thường dùng Dativ).',
+    test: (t) => /\bwegen\b/i.test(t),
+  },
+  {
+    pattern: 'damit (Để cho — khác chủ ngữ)',
+    level: 'B1',
+    explanation: 'Liên từ phụ thuộc chỉ mục đích ("để cho…"), thường dùng khi hai mệnh đề có chủ ngữ khác nhau.',
+    test: (t) => /\bdamit\b/i.test(t),
+  },
+  {
+    pattern: 'während (Trong khi / Trong suốt)',
+    level: 'B1',
+    explanation: 'Liên từ hai hành động đồng thời ("trong khi…") hoặc giới từ + Genitiv ("trong suốt…").',
+    test: (t) => /\bwährend\b/i.test(t),
+  },
+  {
+    pattern: 'sich (Đại từ phản thân)',
+    level: 'A2',
+    explanation: 'Đại từ phản thân đi cùng động từ phản thân (ví dụ: sich freuen, sich erinnern, sich treffen).',
+    test: (t) => /\bsich\b/i.test(t),
+  },
+  {
+    pattern: 'bevor / nachdem / sobald',
+    level: 'B1',
+    explanation: 'Liên từ phụ thuộc chỉ trình tự thời gian ("trước khi / sau khi / ngay khi…").',
+    test: (t) => /\b(bevor|nachdem|sobald)\b/i.test(t),
+  },
+  {
+    pattern: 'ob (Liệu rằng)',
+    level: 'A2',
+    explanation: 'Liên từ mở đầu câu hỏi gián tiếp Có/Không ("liệu rằng…").',
+    test: (t) => /\bob\b/i.test(t),
+  },
+  {
+    pattern: 'aber / sondern (Liên từ tương phản)',
+    level: 'A1',
+    explanation: 'Nối vế tương phản ở vị trí 0 (không làm đảo trật tự động từ); sondern dùng sau câu phủ định ("không phải A mà là B").',
+    test: (t) => /\b(aber|sondern)\b/i.test(t),
+  },
+  {
+    pattern: 'Cặp liên từ (entweder…oder / weder…noch / nicht nur…sondern auch)',
+    level: 'B1',
+    explanation: 'Cặp liên từ đôi nhấn mạnh lựa chọn, phủ định kép hoặc tăng tiến ý.',
+    test: (t) =>
+      /\bentweder\b.+\boder\b/i.test(t) ||
+      /\bweder\b.+\bnoch\b/i.test(t) ||
+      /\bnicht\s+nur\b.+\bsondern\s+auch\b/i.test(t),
+  },
+];
+
 const JA_PUNCT_SPLIT_RE = /^[、，；：,;。！？!?「」『』（）()…]$/;
 const ZH_PUNCT_SPLIT_RE = /^[，、；：,;。！？!?“”‘’「」『』（）()…]$/;
+const DE_PUNCT_SPLIT_RE = /^[,;:—–.!?…„“"()[\]]$/;
 
-function buildReadingFull(tokens: Token[], language: Language): string {
+function buildReadingFull(
+  tokens: Token[],
+  language: Language,
+  fallbackText: string = ''
+): string {
+  if (language === 'de') {
+    const clean = fallbackText.trim();
+    if (clean) return clean;
+    if (!tokens || tokens.length === 0) return '';
+    return tokens.map((tk) => tk.s).join('').replace(/\s+/g, ' ').trim();
+  }
   if (!tokens || tokens.length === 0) return '';
   if (language === 'ja') {
     return tokens
@@ -393,13 +567,72 @@ function guessZhClauseRole(chunkText: string, isLast: boolean, isFirst: boolean)
   return 'Vế câu bổ sung';
 }
 
+function guessDeClauseRole(
+  chunkText: string,
+  isLast: boolean,
+  isFirst: boolean
+): string {
+  const lower = chunkText.toLowerCase();
+  if (/^(weil|da)\b/.test(lower)) return 'Mệnh đề nguyên nhân (weil/da)';
+  if (/^dass\b/.test(lower)) return 'Mệnh đề phụ danh từ (dass)';
+  if (/^(wenn|falls)\b/.test(lower)) return 'Mệnh đề điều kiện (wenn)';
+  if (/^obwohl\b/.test(lower)) return 'Mệnh đề nhượng bộ (obwohl)';
+  if (/^(damit|um\b)/.test(lower)) return 'Mệnh đề mục đích';
+  if (/^(bevor|nachdem|sobald|während|als)\b/.test(lower)) {
+    return 'Mệnh đề thời gian';
+  }
+  if (/^(aber|sondern|doch)\b/.test(lower)) return 'Mệnh đề tương phản';
+  if (/^und\b/.test(lower)) return 'Mệnh đề nối tiếp (und)';
+  if (/^ob\b/.test(lower)) return 'Mệnh đề câu hỏi gián tiếp (ob)';
+  if (isFirst) return 'Mệnh đề chính / mở đầu';
+  if (isLast) return 'Mệnh đề kết thúc';
+  return 'Cụm / mệnh đề câu';
+}
+
 function buildOfflineClauses(
   sentence: Sentence,
   language: Language
 ): SentenceClause[] {
   const tokens = sentence.tokens ?? [];
   const clauses: SentenceClause[] = [];
-  const splitPunct = language === 'ja' ? JA_PUNCT_SPLIT_RE : ZH_PUNCT_SPLIT_RE;
+  const splitPunct =
+    language === 'ja'
+      ? JA_PUNCT_SPLIT_RE
+      : language === 'de'
+        ? DE_PUNCT_SPLIT_RE
+        : ZH_PUNCT_SPLIT_RE;
+
+  if (language === 'de') {
+    const clean = (sentence.text ?? '').trim();
+    if (!clean) return [];
+    const parts = clean
+      .split(/(?<=[,;:])\s+|\s+[—–]\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+    const items = parts.length > 0 ? parts : [clean];
+    items.forEach((part, idx) => {
+      const role = guessDeClauseRole(part, idx === items.length - 1, idx === 0);
+      const levelSet = new Set<string>();
+      const partLower = part.toLowerCase();
+      for (const tk of tokens) {
+        if (!tk.p && tk.lvl && partLower.includes(tk.s.toLowerCase())) {
+          levelSet.add(String(tk.lvl));
+        }
+      }
+      const levelNote =
+        levelSet.size > 0 ? ` [${Array.from(levelSet).join(', ')}]` : '';
+      clauses.push({
+        text: part,
+        role,
+        meaning_vi:
+          items.length === 1 && sentence.translation_vi
+            ? sentence.translation_vi
+            : `Thành phần câu${levelNote}`,
+      });
+    });
+    return clauses;
+  }
 
   if (tokens.length === 0) {
     const clean = sentence.text.trim();
@@ -498,7 +731,12 @@ export function buildOfflineSentenceAnalysis(
 ): SentenceAnalysis {
   const text = (sentence.text ?? '').trim();
   const tokens = sentence.tokens ?? [];
-  const rules = language === 'ja' ? JA_GRAMMAR_RULES : ZH_GRAMMAR_RULES;
+  const rules =
+    language === 'ja'
+      ? JA_GRAMMAR_RULES
+      : language === 'de'
+        ? DE_GRAMMAR_RULES
+        : ZH_GRAMMAR_RULES;
   const grammarPoints: SentenceGrammarPoint[] = [];
 
   for (const rule of rules) {
@@ -513,7 +751,7 @@ export function buildOfflineSentenceAnalysis(
   }
 
   return {
-    reading_full: buildReadingFull(tokens, language),
+    reading_full: buildReadingFull(tokens, language, text),
     translation_vi: sentence.translation_vi ?? '',
     clauses: buildOfflineClauses(sentence, language),
     grammar_points: grammarPoints,
@@ -545,14 +783,32 @@ function buildGeminiPrompt(params: GeminiAnalyzeParams): string {
   const langLabel =
     params.language === 'ja'
       ? 'tiếng Nhật (日本語)'
-      : params.script === 'zh-Hant'
-        ? 'tiếng Trung Phồn thể (繁體中文)'
-        : 'tiếng Trung Giản thể (简体中文)';
+      : params.language === 'de'
+        ? 'tiếng Đức (Deutsch)'
+        : params.script === 'zh-Hant'
+          ? 'tiếng Trung Phồn thể (繁體中文)'
+          : 'tiếng Trung Giản thể (简体中文)';
 
   const readingDesc =
     params.language === 'ja'
       ? 'toàn bộ câu viết bằng Hiragana (có khoảng cách dễ đọc nếu cần)'
-      : 'toàn bộ câu viết bằng Pinyin có dấu thanh điệu';
+      : params.language === 'de'
+        ? 'câu tiếng Đức gốc (có thể giữ nguyên dạng chuẩn)'
+        : 'toàn bộ câu viết bằng Pinyin có dấu thanh điệu';
+
+  const levelDesc =
+    params.language === 'ja'
+      ? 'JLPT (N5..N1) nếu rõ, hoặc null'
+      : params.language === 'de'
+        ? 'CEFR (A1..C2) nếu rõ, hoặc null'
+        : 'HSK (HSK1..HSK7-9) nếu rõ, hoặc null';
+
+  const vocabReadingDesc =
+    params.language === 'ja'
+      ? 'Hiragana'
+      : params.language === 'de'
+        ? 'IPA hoặc gợi ý phát âm ngắn'
+        : 'Pinyin có dấu thanh điệu';
 
   const transHint = params.existingTranslationVi?.trim()
     ? `\nBản dịch tham khảo hiện có: "${params.existingTranslationVi.trim()}"`
@@ -577,8 +833,19 @@ Schema JSON bắt buộc:
   "grammar_points": [
     {
       "pattern": "Mẫu ngữ pháp cụ thể xuất hiện trong câu",
-      "level": "JLPT (N5..N1) hoặc HSK (HSK1..HSK7-9) nếu rõ, hoặc null",
+      "level": "${levelDesc}",
       "explanation": "Giải thích rõ ràng cách dùng, sắc thái và ý nghĩa trong câu này bằng tiếng Việt"
+    }
+  ],
+  "vocab_items": [
+    {
+      "lemma": "Dạng từ điển nguyên thể (tiếng Đức: viết hoa danh từ, có thể bỏ mạo từ)",
+      "reading": "${vocabReadingDesc}",
+      "han_viet": "${params.language === 'de' ? '' : 'Âm Hán-Việt nếu là từ gốc Hán, hoặc chuỗi rỗng'}",
+      "level": "${levelDesc}",
+      "pos": "Từ loại ngắn gọn (noun, verb, adj, adv, prep, conj, phrase...)",
+      "meanings_vi": ["Nghĩa tiếng Việt ngắn gọn theo văn cảnh"],
+      "meanings_en": ["Short English meaning"]
     }
   ]
 }
@@ -586,7 +853,93 @@ Schema JSON bắt buộc:
 Yêu cầu:
 - Trình bày súc tích, dễ hiểu cho người Việt học ${langLabel}.
 - clauses chia 2-6 thành phần chính theo thứ tự câu.
-- grammar_points chọn 1-5 cấu trúc đáng học nhất thực sự xuất hiện trong câu.`;
+- grammar_points chọn 1-5 cấu trúc đáng học nhất thực sự xuất hiện trong câu.
+- vocab_items trích xuất 3-10 từ vựng/cụm từ quan trọng đáng học trong câu (bỏ qua dấu câu và số).`;
+}
+
+const VALID_VOCAB_LEVELS = new Set<string>([
+  'N5',
+  'N4',
+  'N3',
+  'N2',
+  'N1',
+  'HSK1',
+  'HSK2',
+  'HSK3',
+  'HSK4',
+  'HSK5',
+  'HSK6',
+  'HSK7-9',
+  'A1',
+  'A2',
+  'B1',
+  'B2',
+  'C1',
+  'C2',
+]);
+
+function normalizeVocabLevel(raw: unknown): VocabLevel {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toUpperCase();
+  if (!trimmed) return null;
+  if (VALID_VOCAB_LEVELS.has(trimmed)) return trimmed as VocabLevel;
+  return null;
+}
+
+function normalizeStringList(raw: unknown): string[] {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function normalizeAiVocabItems(raw: unknown): AiExtractedVocab[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AiExtractedVocab[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const lemma = typeof obj.lemma === 'string' ? obj.lemma.trim() : '';
+    if (!lemma) continue;
+    const dedupeKey = lemma.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const reading = typeof obj.reading === 'string' ? obj.reading.trim() : '';
+    const han_viet =
+      typeof obj.han_viet === 'string' ? obj.han_viet.trim() : '';
+    const pos = typeof obj.pos === 'string' ? obj.pos.trim() : '';
+    const level = normalizeVocabLevel(obj.level);
+    const meanings_vi = normalizeStringList(obj.meanings_vi);
+    const meanings_en = normalizeStringList(obj.meanings_en);
+
+    if (!meanings_vi.length && !meanings_en.length && !reading) continue;
+
+    out.push({
+      lemma,
+      reading: reading || undefined,
+      han_viet: han_viet || undefined,
+      level,
+      pos: pos || undefined,
+      meanings_vi,
+      meanings_en,
+    });
+  }
+  return out;
 }
 
 function normalizeAiAnalysis(raw: unknown, fallbackTranslation: string): SentenceAnalysis {
@@ -626,11 +979,14 @@ function normalizeAiAnalysis(raw: unknown, fallbackTranslation: string): Sentenc
         .filter((g) => g.pattern.length > 0)
     : [];
 
+  const vocab_items = normalizeAiVocabItems(obj.vocab_items);
+
   return {
     reading_full,
     translation_vi,
     clauses,
     grammar_points,
+    ...(vocab_items.length > 0 ? { vocab_items } : {}),
     source: 'ai',
     updated_at: new Date().toISOString(),
   };
@@ -878,9 +1234,12 @@ export async function analyzeSentenceWithGemini(
       );
     }
     if (res.status === 429) {
-      throw new Error(
-        'Đã vượt giới hạn lượt gọi Gemini AI (429). Vui lòng đợi một lát rồi thử lại.'
-      );
+      const quotaErr = new Error(
+        'Đã vượt giới hạn lượt gọi Gemini AI (429 RESOURCE_EXHAUSTED). Vui lòng đợi một lát rồi thử lại.'
+      ) as Error & { status?: number; isQuotaError?: boolean };
+      quotaErr.status = 429;
+      quotaErr.isQuotaError = true;
+      throw quotaErr;
     }
     if (res.status === 404) {
       throw new Error(
@@ -918,4 +1277,496 @@ export async function analyzeSentenceWithGemini(
   }
 
   return normalizeAiAnalysis(parsed, params.existingTranslationVi ?? '');
+}
+
+// ============================================================
+// Gemini Multi-Key Rotation & Resumable Batch Analysis
+// ============================================================
+
+export function isGeminiQuotaError(err: unknown): boolean {
+  if (!err) return false;
+  if (typeof err === 'object') {
+    const rec = err as { status?: unknown; code?: unknown; isQuotaError?: unknown; message?: unknown };
+    if (rec.isQuotaError === true) return true;
+    if (rec.status === 429 || rec.code === 429) return true;
+    if (
+      typeof rec.code === 'string' &&
+      /resource_exhausted|quota|rate_limit/i.test(rec.code)
+    ) {
+      return true;
+    }
+    if (typeof rec.message === 'string') {
+      return /(\b429\b|resource[_\s-]?exhausted|quota\s*exceeded|exceeded\s*your\s*current\s*quota|rate[_\s-]?limit|too\s*many\s*requests|vượt\s*giới\s*hạn\s*lượt\s*gọi)/i.test(
+        rec.message
+      );
+    }
+  }
+  if (typeof err === 'string') {
+    return /(\b429\b|resource[_\s-]?exhausted|quota\s*exceeded|exceeded\s*your\s*current\s*quota|rate[_\s-]?limit|too\s*many\s*requests|vượt\s*giới\s*hạn\s*lượt\s*gọi)/i.test(
+      err
+    );
+  }
+  return false;
+}
+
+export function resolveGeminiKeyList(
+  settings: Pick<AppSettings, 'geminiApiKeys' | 'geminiApiKey'>
+): GeminiApiKeyEntry[] {
+  const out: GeminiApiKeyEntry[] = [];
+  const seenKeys = new Set<string>();
+
+  if (Array.isArray(settings.geminiApiKeys)) {
+    for (let i = 0; i < settings.geminiApiKeys.length; i += 1) {
+      const entry = settings.geminiApiKeys[i];
+      if (!entry || typeof entry.key !== 'string') continue;
+      const trimmedKey = entry.key.trim();
+      if (!trimmedKey || seenKeys.has(trimmedKey)) continue;
+      seenKeys.add(trimmedKey);
+      out.push({
+        id:
+          typeof entry.id === 'string' && entry.id.trim()
+            ? entry.id.trim()
+            : `key_${out.length + 1}_${trimmedKey.slice(-4)}`,
+        label:
+          typeof entry.label === 'string' && entry.label.trim()
+            ? entry.label.trim()
+            : `Key ${out.length + 1}`,
+        key: trimmedKey,
+      });
+    }
+  }
+
+  if (out.length === 0 && typeof settings.geminiApiKey === 'string') {
+    const legacy = settings.geminiApiKey.trim();
+    if (legacy) {
+      out.push({
+        id: 'legacy_1',
+        label: 'Key 1',
+        key: legacy,
+      });
+    }
+  }
+
+  return out;
+}
+
+export interface GeminiKeyRotationParams {
+  sentenceText: string;
+  language: Language;
+  script: ScriptType;
+  existingTranslationVi?: string;
+  keys: GeminiApiKeyEntry[];
+  startKeyIndex?: number;
+  model?: string;
+  fetchImpl?: typeof fetch;
+  onKeyRotate?: (fromIndex: number, toIndex: number, reason: string) => void;
+}
+
+export interface GeminiKeyRotationResult {
+  analysis: SentenceAnalysis | null;
+  usedKeyIndex: number;
+  usedKeyLabel: string;
+  rotatedCount: number;
+  quotaExhausted: boolean;
+  error?: string;
+}
+
+export async function analyzeSentenceWithKeyRotation(
+  params: GeminiKeyRotationParams
+): Promise<GeminiKeyRotationResult> {
+  const keys = (params.keys ?? []).filter(
+    (k) => k && typeof k.key === 'string' && k.key.trim().length > 0
+  );
+  if (keys.length === 0) {
+    return {
+      analysis: null,
+      usedKeyIndex: -1,
+      usedKeyLabel: '',
+      rotatedCount: 0,
+      quotaExhausted: false,
+      error:
+        'Chưa cấu hình Gemini API key. Hãy vào tab Cài đặt để thêm key miễn phí từ Google AI Studio.',
+    };
+  }
+
+  const startIdx = Math.max(
+    0,
+    Math.min(Math.floor(params.startKeyIndex ?? 0), keys.length - 1)
+  );
+
+  let rotatedCount = 0;
+  let lastIdx = startIdx;
+  let lastErrorMessage = '';
+
+  for (let attempt = 0; attempt < keys.length; attempt += 1) {
+    const currentIdx = (startIdx + attempt) % keys.length;
+    const entry = keys[currentIdx];
+    lastIdx = currentIdx;
+
+    try {
+      const analysis = await analyzeSentenceWithGemini({
+        sentenceText: params.sentenceText,
+        language: params.language,
+        script: params.script,
+        existingTranslationVi: params.existingTranslationVi,
+        apiKey: entry.key,
+        model: params.model,
+        fetchImpl: params.fetchImpl,
+      });
+
+      return {
+        analysis,
+        usedKeyIndex: currentIdx,
+        usedKeyLabel: entry.label || `Key ${currentIdx + 1}`,
+        rotatedCount,
+        quotaExhausted: false,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastErrorMessage = msg;
+
+      if (isGeminiQuotaError(err)) {
+        if (attempt < keys.length - 1) {
+          const nextIdx = (startIdx + attempt + 1) % keys.length;
+          rotatedCount += 1;
+          params.onKeyRotate?.(currentIdx, nextIdx, msg);
+          continue;
+        }
+        return {
+          analysis: null,
+          usedKeyIndex: currentIdx,
+          usedKeyLabel: entry.label || `Key ${currentIdx + 1}`,
+          rotatedCount,
+          quotaExhausted: true,
+          error:
+            'Tất cả Gemini API key đều đã hết lượt gọi (429 / Quota exhausted). Tiến độ đã được lưu, bạn có thể tiếp tục sau.',
+        };
+      }
+
+      return {
+        analysis: null,
+        usedKeyIndex: currentIdx,
+        usedKeyLabel: entry.label || `Key ${currentIdx + 1}`,
+        rotatedCount,
+        quotaExhausted: false,
+        error: msg,
+      };
+    }
+  }
+
+  return {
+    analysis: null,
+    usedKeyIndex: lastIdx,
+    usedKeyLabel: keys[lastIdx]?.label || `Key ${lastIdx + 1}`,
+    rotatedCount,
+    quotaExhausted: true,
+    error:
+      lastErrorMessage ||
+      'Tất cả Gemini API key đều đã hết lượt gọi (429 / Quota exhausted).',
+  };
+}
+
+export interface BatchAiSentenceInput {
+  sentenceKey: string;
+  sentenceText: string;
+  existingTranslationVi?: string;
+}
+
+export type BatchAiStatus =
+  | 'running'
+  | 'completed'
+  | 'paused'
+  | 'quota_exhausted'
+  | 'error';
+
+export interface BatchAiProgress {
+  completed: number;
+  total: number;
+  skippedAlreadyAi: number;
+  newlyAnalyzed: number;
+  savedVocabCount: number;
+  activeKeyIndex: number;
+  activeKeyLabel: string;
+  rotatedCount: number;
+  currentSentenceText?: string;
+  lastVocabEntries?: Record<string, VocabEntry>;
+  status: BatchAiStatus;
+  error?: string;
+}
+
+export interface BatchAiRepository {
+  getAnalyzedSentenceKeys(keys: string[]): Promise<Set<string>>;
+  saveSentenceAnalysis(
+    sentenceKey: string,
+    sentenceText: string,
+    language: Language,
+    script: ScriptType,
+    analysis: SentenceAnalysis
+  ): Promise<void>;
+  upsertAiVocabItems(
+    language: Language,
+    items: AiExtractedVocab[]
+  ): Promise<Record<string, VocabEntry>>;
+}
+
+export interface BatchAiAnalyzeParams {
+  sentences: BatchAiSentenceInput[];
+  language: Language;
+  script: ScriptType;
+  settings: Pick<AppSettings, 'geminiApiKeys' | 'geminiApiKey' | 'geminiModel'>;
+  repo: BatchAiRepository;
+  startKeyIndex?: number;
+  shouldStop?: () => boolean;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  onProgress?: (progress: BatchAiProgress) => void;
+}
+
+export async function analyzeArticleBatchWithAi(
+  params: BatchAiAnalyzeParams
+): Promise<BatchAiProgress> {
+  const keys = resolveGeminiKeyList(params.settings);
+  const validSentences = (params.sentences ?? []).filter(
+    (s) => s && typeof s.sentenceText === 'string' && s.sentenceText.trim().length > 0
+  );
+  const total = validSentences.length;
+
+  const makeProgress = (
+    overrides: Partial<BatchAiProgress> & { status: BatchAiStatus }
+  ): BatchAiProgress => ({
+    completed: 0,
+    total,
+    skippedAlreadyAi: 0,
+    newlyAnalyzed: 0,
+    savedVocabCount: 0,
+    activeKeyIndex: keys.length > 0 ? 0 : -1,
+    activeKeyLabel: keys[0]?.label ?? '',
+    rotatedCount: 0,
+    ...overrides,
+  });
+
+  const emit = (progress: BatchAiProgress): BatchAiProgress => {
+    params.onProgress?.(progress);
+    return progress;
+  };
+
+  if (keys.length === 0) {
+    return emit(
+      makeProgress({
+        status: 'error',
+        error:
+          'Chưa cấu hình Gemini API key. Hãy vào tab Cài đặt để thêm key miễn phí từ Google AI Studio.',
+      })
+    );
+  }
+
+  if (total === 0) {
+    return emit(makeProgress({ completed: 0, status: 'completed' }));
+  }
+
+  const alreadyAi = await params.repo.getAnalyzedSentenceKeys(
+    validSentences.map((s) => s.sentenceKey)
+  );
+  const pending = validSentences.filter((s) => !alreadyAi.has(s.sentenceKey));
+  const skippedAlreadyAi = total - pending.length;
+
+  let completed = skippedAlreadyAi;
+  let newlyAnalyzed = 0;
+  let savedVocabCount = 0;
+  let rotatedCount = 0;
+  let activeKeyIndex = Math.max(
+    0,
+    Math.min(Math.floor(params.startKeyIndex ?? 0), keys.length - 1)
+  );
+  let activeKeyLabel = keys[activeKeyIndex]?.label || `Key ${activeKeyIndex + 1}`;
+  let lastVocabEntries: Record<string, VocabEntry> | undefined;
+  const exhaustedKeyIndices = new Set<number>();
+
+  if (pending.length === 0) {
+    return emit(
+      makeProgress({
+        completed,
+        skippedAlreadyAi,
+        newlyAnalyzed,
+        savedVocabCount,
+        activeKeyIndex,
+        activeKeyLabel,
+        rotatedCount,
+        status: 'completed',
+      })
+    );
+  }
+
+  emit(
+    makeProgress({
+      completed,
+      skippedAlreadyAi,
+      newlyAnalyzed,
+      savedVocabCount,
+      activeKeyIndex,
+      activeKeyLabel,
+      rotatedCount,
+      currentSentenceText: pending[0].sentenceText,
+      status: 'running',
+    })
+  );
+
+  for (const sent of pending) {
+    if (params.shouldStop?.() || params.signal?.aborted) {
+      return emit(
+        makeProgress({
+          completed,
+          skippedAlreadyAi,
+          newlyAnalyzed,
+          savedVocabCount,
+          activeKeyIndex,
+          activeKeyLabel,
+          rotatedCount,
+          lastVocabEntries,
+          status: 'paused',
+        })
+      );
+    }
+
+    const availableEntries: Array<{ entry: GeminiApiKeyEntry; originalIndex: number }> = [];
+    for (let offset = 0; offset < keys.length; offset += 1) {
+      const idx = (activeKeyIndex + offset) % keys.length;
+      if (!exhaustedKeyIndices.has(idx)) {
+        availableEntries.push({ entry: keys[idx], originalIndex: idx });
+      }
+    }
+
+    if (availableEntries.length === 0) {
+      return emit(
+        makeProgress({
+          completed,
+          skippedAlreadyAi,
+          newlyAnalyzed,
+          savedVocabCount,
+          activeKeyIndex,
+          activeKeyLabel,
+          rotatedCount,
+          lastVocabEntries,
+          status: 'quota_exhausted',
+          error:
+            'Tất cả Gemini API key đều đã hết lượt gọi (429 / Quota exhausted). Tiến độ đã được lưu để tiếp tục sau.',
+        })
+      );
+    }
+
+    const rotation = await analyzeSentenceWithKeyRotation({
+      sentenceText: sent.sentenceText,
+      language: params.language,
+      script: params.script,
+      existingTranslationVi: sent.existingTranslationVi,
+      keys: availableEntries.map((a) => a.entry),
+      startKeyIndex: 0,
+      model: params.settings.geminiModel,
+      fetchImpl: params.fetchImpl,
+      onKeyRotate: (fromLocalIdx) => {
+        const exhaustedOrig = availableEntries[fromLocalIdx]?.originalIndex;
+        if (typeof exhaustedOrig === 'number') {
+          exhaustedKeyIndices.add(exhaustedOrig);
+        }
+      },
+    });
+
+    rotatedCount += rotation.rotatedCount;
+    const mappedKeyIdx =
+      rotation.usedKeyIndex >= 0 && rotation.usedKeyIndex < availableEntries.length
+        ? availableEntries[rotation.usedKeyIndex].originalIndex
+        : activeKeyIndex;
+    activeKeyIndex = mappedKeyIdx;
+    activeKeyLabel = keys[activeKeyIndex]?.label || `Key ${activeKeyIndex + 1}`;
+
+    if (rotation.quotaExhausted) {
+      for (const avail of availableEntries) {
+        exhaustedKeyIndices.add(avail.originalIndex);
+      }
+      return emit(
+        makeProgress({
+          completed,
+          skippedAlreadyAi,
+          newlyAnalyzed,
+          savedVocabCount,
+          activeKeyIndex,
+          activeKeyLabel,
+          rotatedCount,
+          currentSentenceText: sent.sentenceText,
+          lastVocabEntries,
+          status: 'quota_exhausted',
+          error:
+            rotation.error ||
+            'Tất cả Gemini API key đều đã hết lượt gọi (429 / Quota exhausted). Tiến độ đã được lưu để tiếp tục sau.',
+        })
+      );
+    }
+
+    if (!rotation.analysis) {
+      return emit(
+        makeProgress({
+          completed,
+          skippedAlreadyAi,
+          newlyAnalyzed,
+          savedVocabCount,
+          activeKeyIndex,
+          activeKeyLabel,
+          rotatedCount,
+          currentSentenceText: sent.sentenceText,
+          lastVocabEntries,
+          status: 'error',
+          error: rotation.error || 'Phân tích AI thất bại.',
+        })
+      );
+    }
+
+    await params.repo.saveSentenceAnalysis(
+      sent.sentenceKey,
+      sent.sentenceText,
+      params.language,
+      params.script,
+      rotation.analysis
+    );
+
+    const savedVocab = await params.repo.upsertAiVocabItems(
+      params.language,
+      rotation.analysis.vocab_items ?? []
+    );
+
+    newlyAnalyzed += 1;
+    completed += 1;
+    savedVocabCount += Object.keys(savedVocab).length;
+    lastVocabEntries = savedVocab;
+
+    if (completed < total) {
+      emit(
+        makeProgress({
+          completed,
+          skippedAlreadyAi,
+          newlyAnalyzed,
+          savedVocabCount,
+          activeKeyIndex,
+          activeKeyLabel,
+          rotatedCount,
+          currentSentenceText: sent.sentenceText,
+          lastVocabEntries,
+          status: 'running',
+        })
+      );
+    }
+  }
+
+  return emit(
+    makeProgress({
+      completed,
+      skippedAlreadyAi,
+      newlyAnalyzed,
+      savedVocabCount,
+      activeKeyIndex,
+      activeKeyLabel,
+      rotatedCount,
+      lastVocabEntries,
+      status: 'completed',
+    })
+  );
 }

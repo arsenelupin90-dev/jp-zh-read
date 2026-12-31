@@ -302,7 +302,7 @@ export const WordPopupModal = React.memo(function WordPopupModal({
                   </Text>
                 ) : null}
 
-                {showHanViet && hanViet ? (
+                {context.language !== 'de' && showHanViet && hanViet ? (
                   <View style={styles.hanVietRow}>
                     <Text style={[styles.hanVietLabel, { color: theme.textMuted }]}>
                       Hán-Việt:

@@ -81,7 +81,7 @@ export interface ThemeColors {
   // Badge maps
   levels: Record<string, BadgeColors>;
   statuses: Record<WordStatusKey, BadgeColors>;
-  scripts: Record<'ja' | 'zh-Hans' | 'zh-Hant', { bg: string; fg: string; border: string }>;
+  scripts: Record<'ja' | 'zh-Hans' | 'zh-Hant' | 'de', { bg: string; fg: string; border: string }>;
 }
 
 const lightLevels: Record<string, BadgeColors> = {
@@ -100,6 +100,14 @@ const lightLevels: Record<string, BadgeColors> = {
   HSK5: { bg: '#FFEDD5', fg: '#7C2D12', border: '#FB923C', highlightBg: 'rgba(234, 88, 12, 0.15)', bar: '#EA580C' },
   HSK6: { bg: '#FEE2E2', fg: '#7F1D1D', border: '#F87171', highlightBg: 'rgba(220, 38, 38, 0.15)', bar: '#DC2626' },
   'HSK7-9': { bg: '#F3E8FF', fg: '#581C87', border: '#C084FC', highlightBg: 'rgba(147, 51, 234, 0.15)', bar: '#9333EA' },
+
+  // CEFR German (6 distinct hues across the color wheel: A1 easiest -> C2 hardest)
+  A1: { bg: '#DCFCE7', fg: '#14532D', border: '#4ADE80', highlightBg: 'rgba(22, 163, 74, 0.14)', bar: '#16A34A' },
+  A2: { bg: '#CFFAFE', fg: '#164E63', border: '#22D3EE', highlightBg: 'rgba(8, 145, 178, 0.14)', bar: '#0891B2' },
+  B1: { bg: '#DBEAFE', fg: '#1E3A8A', border: '#60A5FA', highlightBg: 'rgba(37, 99, 235, 0.14)', bar: '#2563EB' },
+  B2: { bg: '#FEF3C7', fg: '#78350F', border: '#FBBF24', highlightBg: 'rgba(217, 119, 6, 0.15)', bar: '#D97706' },
+  C1: { bg: '#FFEDD5', fg: '#7C2D12', border: '#FB923C', highlightBg: 'rgba(234, 88, 12, 0.15)', bar: '#EA580C' },
+  C2: { bg: '#FEE2E2', fg: '#7F1D1D', border: '#F87171', highlightBg: 'rgba(220, 38, 38, 0.15)', bar: '#DC2626' },
 
   // Non-HSK / non-JLPT words (proper nouns, specialized terms, concepts)
   other: { bg: '#FCE7F3', fg: '#831843', border: '#F472B6', highlightBg: 'rgba(219, 39, 119, 0.12)', bar: '#DB2777' },
@@ -124,6 +132,14 @@ const darkLevels: Record<string, BadgeColors> = {
   HSK5: { bg: '#431407', fg: '#FDBA74', border: '#EA580C', highlightBg: 'rgba(251, 146, 60, 0.24)', bar: '#FB923C' },
   HSK6: { bg: '#450A0A', fg: '#FCA5A5', border: '#DC2626', highlightBg: 'rgba(248, 113, 113, 0.24)', bar: '#F87171' },
   'HSK7-9': { bg: '#3B0764', fg: '#D8B4FE', border: '#9333EA', highlightBg: 'rgba(192, 132, 252, 0.24)', bar: '#C084FC' },
+
+  // CEFR German (6 distinct high-contrast hues on dark background)
+  A1: { bg: '#052E16', fg: '#86EFAC', border: '#22C55E', highlightBg: 'rgba(34, 197, 94, 0.22)', bar: '#22C55E' },
+  A2: { bg: '#083344', fg: '#67E8F9', border: '#06B6D4', highlightBg: 'rgba(34, 211, 238, 0.22)', bar: '#22D3EE' },
+  B1: { bg: '#172554', fg: '#93C5FD', border: '#3B82F6', highlightBg: 'rgba(96, 165, 250, 0.22)', bar: '#60A5FA' },
+  B2: { bg: '#451A03', fg: '#FDE68A', border: '#D97706', highlightBg: 'rgba(251, 191, 36, 0.22)', bar: '#FBBF24' },
+  C1: { bg: '#431407', fg: '#FDBA74', border: '#EA580C', highlightBg: 'rgba(251, 146, 60, 0.24)', bar: '#FB923C' },
+  C2: { bg: '#450A0A', fg: '#FCA5A5', border: '#DC2626', highlightBg: 'rgba(248, 113, 113, 0.24)', bar: '#F87171' },
 
   // Non-HSK / non-JLPT words (vivid rose-pink)
   other: { bg: '#500724', fg: '#FBCFE8', border: '#DB2777', highlightBg: 'rgba(244, 114, 182, 0.18)', bar: '#F472B6' },
@@ -202,6 +218,7 @@ export const lightTheme: ThemeColors = {
     ja: { bg: '#F4ECFF', fg: '#5E2D9C', border: '#DBC7F5' },
     'zh-Hans': { bg: '#E6F4F1', fg: '#166057', border: '#B6DFD7' },
     'zh-Hant': { bg: '#FFF0E6', fg: '#9E4713', border: '#F5CBB0' },
+    de: { bg: '#E0F2FE', fg: '#075985', border: '#7DD3FC' },
   },
 };
 
@@ -262,6 +279,7 @@ export const darkTheme: ThemeColors = {
     ja: { bg: '#2A1D40', fg: '#C8A3FF', border: '#462F6B' },
     'zh-Hans': { bg: '#15312D', fg: '#6BD4C6', border: '#21524B' },
     'zh-Hant': { bg: '#382214', fg: '#FFB17D', border: '#5E3820' },
+    de: { bg: '#0C2D48', fg: '#7DD3FC', border: '#1E4E79' },
   },
 };
 
@@ -321,7 +339,7 @@ export function getStatusBadgeColors(theme: ThemeColors, status?: WordStatusKey 
   return theme.statuses[status] ?? theme.statuses.new;
 }
 
-export function getScriptLabel(script: 'ja' | 'zh-Hans' | 'zh-Hant'): string {
+export function getScriptLabel(script: 'ja' | 'zh-Hans' | 'zh-Hant' | 'de'): string {
   switch (script) {
     case 'ja':
       return '日本語';
@@ -329,6 +347,8 @@ export function getScriptLabel(script: 'ja' | 'zh-Hans' | 'zh-Hant'): string {
       return 'Giản thể';
     case 'zh-Hant':
       return 'Phồn thể';
+    case 'de':
+      return 'Tiếng Đức';
   }
 }
 
@@ -351,18 +371,23 @@ export const NEWSPAPER_SOURCES = [
   { id: 'infzm', name: '南方周末', label: '南方周末', language: 'zh' as const, script: 'zh-Hans' as const },
   { id: 'zaobao', name: '联合早报', label: '联合早报', language: 'zh' as const, script: 'zh-Hans' as const },
   { id: 'udn', name: '联合报', label: '联合报', language: 'zh' as const, script: 'zh-Hant' as const },
+  { id: 'nachrichtenleicht', name: 'Nachrichtenleicht', label: 'Nachrichtenleicht (DE)', language: 'de' as const, script: 'de' as const },
+  { id: 'ndr_leicht', name: 'NDR Leichte Sprache', label: 'NDR Leichte Sprache (DE)', language: 'de' as const, script: 'de' as const },
 ] as const;
 
 const ZH_LEVEL_ORDER = ['HSK1', 'HSK2', 'HSK3', 'HSK4', 'HSK5', 'HSK6', 'HSK7-9'] as const;
 const JA_LEVEL_ORDER = ['N5', 'N4', 'N3', 'N2', 'N1'] as const;
+const DE_LEVEL_ORDER = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
 
-const PURE_NUMBER_RE = /^[\d.,:%+\-/\s]+$/;
+const WORD_CHAR_RE = /[\p{L}]/u;
+const PURE_NUMBER_OR_PUNCT_RE = /^[\d.,:%+\-/\s–—„“‚‘»«"'()\[\]{}!?…;]+$/;
 
 export function isNonLevelWordToken(token: Token): boolean {
   if (token.p || token.lvl) return false;
   const s = (token.s ?? '').trim();
   if (!s) return false;
-  return !PURE_NUMBER_RE.test(s);
+  if (PURE_NUMBER_OR_PUNCT_RE.test(s)) return false;
+  return WORD_CHAR_RE.test(s);
 }
 
 export function computeArticleLevelDistribution(
@@ -370,7 +395,11 @@ export function computeArticleLevelDistribution(
   theme: ThemeColors
 ): ArticleLevelDistribution {
   const order: readonly string[] =
-    article.language === 'zh' ? ZH_LEVEL_ORDER : JA_LEVEL_ORDER;
+    article.language === 'zh'
+      ? ZH_LEVEL_ORDER
+      : article.language === 'de'
+        ? DE_LEVEL_ORDER
+        : JA_LEVEL_ORDER;
 
   // 1. Compute unique-word counts from article.paragraphs (deduplicated by vid or surface)
   const seen = new Map<string, string>();

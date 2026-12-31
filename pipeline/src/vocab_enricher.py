@@ -34,6 +34,8 @@ VOCAB_STUB_FIELDS = (
 )
 
 _PURE_ASCII_OR_NUM_RE = re.compile(r"^[0-9A-Za-z._%+/:,\-\s]+$")
+_DE_LETTER_RE = re.compile(r"[A-Za-zÄÖÜäöüß]")
+_DIGIT_RE = re.compile(r"\d")
 
 
 def _clean_meanings(value: Any) -> List[str]:
@@ -49,17 +51,22 @@ def _clean_meanings(value: Any) -> List[str]:
 
 def _make_stub(vkey: str, entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Return a minimal schema-compliant vocab stub (ZERO book/article prose)."""
-    if not isinstance(vkey, str) or not vkey.startswith(("ja:", "zh:")):
+    if not isinstance(vkey, str) or not vkey.startswith(("ja:", "zh:", "de:")):
         return None
     if not isinstance(entry, dict):
         return None
 
-    lang = "ja" if vkey.startswith("ja:") else "zh"
+    if vkey.startswith("ja:"):
+        lang = "ja"
+    elif vkey.startswith("de:"):
+        lang = "de"
+    else:
+        lang = "zh"
     key_lemma = vkey.split(":", 1)[1]
     if not key_lemma:
         return None
 
-    if lang == "ja":
+    if lang in ("ja", "de"):
         lemma = key_lemma
         simplified = None
         traditional = None
@@ -120,7 +127,11 @@ def _is_missing_any_meaning(entry: Dict[str, Any]) -> bool:
 
 def _is_enrichable_stub(vkey: str, stub: Dict[str, Any]) -> bool:
     lemma = (stub.get("lemma") or "").strip()
-    if not lemma or _PURE_ASCII_OR_NUM_RE.match(lemma):
+    if not lemma:
+        return False
+    if stub.get("language") == "de":
+        return bool(_DE_LETTER_RE.search(lemma)) and not _DIGIT_RE.search(lemma)
+    if _PURE_ASCII_OR_NUM_RE.match(lemma):
         return False
     return True
 
@@ -312,6 +323,11 @@ def _offline_relookup_entry(dict_lookup: DictionaryLookup, vkey: str, entry: Dic
         found = dict_lookup.lookup_ja(
             lemma=entry.get("lemma") or vkey.split(":", 1)[1],
             default_reading=entry.get("reading") or "",
+            default_pos=entry.get("pos") or "other",
+        )
+    elif entry.get("language") == "de":
+        found = dict_lookup.lookup_de(
+            lemma_or_surface=entry.get("lemma") or vkey.split(":", 1)[1],
             default_pos=entry.get("pos") or "other",
         )
     else:

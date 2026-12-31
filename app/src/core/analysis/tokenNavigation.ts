@@ -9,6 +9,9 @@ export interface SelectedTokenPos {
 
 const CJK_OR_KANA_RE =
   /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
+const GERMAN_LATIN_RE = /[A-Za-zÄÖÜäöüß]/;
+const WORD_CHAR_RE =
+  /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFFA-Za-zÄÖÜäöüß]/;
 
 /**
  * Returns true if the token is currently highlighted in the reader
@@ -22,7 +25,12 @@ export function isTokenHighlighted(
   if (token.p || !token.s.trim()) return false;
   if (highlightMode !== 'level') return true;
   if (token.lvl) return !hiddenLevels.has(token.lvl);
-  if (CJK_OR_KANA_RE.test(token.s)) return !hiddenLevels.has('other');
+  if (
+    CJK_OR_KANA_RE.test(token.s) ||
+    (token.vid?.startsWith('de:') && GERMAN_LATIN_RE.test(token.s))
+  ) {
+    return !hiddenLevels.has('other');
+  }
   return false;
 }
 
@@ -35,7 +43,10 @@ export function findAdjacentInteractiveToken(
   filter?: (token: Token) => boolean
 ): { token: Token; sentence: Sentence; pos: SelectedTokenPos } | null {
   const matches = (tok: Token): boolean =>
-    !tok.p && Boolean(tok.s.trim()) && (!filter || filter(tok));
+    !tok.p &&
+    Boolean(tok.s.trim()) &&
+    WORD_CHAR_RE.test(tok.s) &&
+    (!filter || filter(tok));
 
   let pIdx = pos.paraListIdx;
   let sIdx = pos.sentIdx;

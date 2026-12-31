@@ -156,6 +156,8 @@ export function getVoiceLanguage(
       return 'ja-JP';
     case 'zh-Hant':
       return 'zh-TW';
+    case 'de':
+      return 'de-DE';
     case 'zh':
     case 'zh-Hans':
     default:

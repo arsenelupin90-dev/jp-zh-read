@@ -8,12 +8,13 @@ from typing import Any, Dict, List, Optional
 
 SCHEMA_VERSION = 1
 
-VALID_SOURCES = {"asahi", "jiji", "sankei", "thepaper", "infzm", "zaobao", "udn"}
-VALID_LANGUAGES = {"ja", "zh"}
-VALID_SCRIPTS = {"ja", "zh-Hans", "zh-Hant"}
+VALID_SOURCES = {"asahi", "jiji", "sankei", "thepaper", "infzm", "zaobao", "udn", "nachrichtenleicht", "ndr_leicht"}
+VALID_LANGUAGES = {"ja", "zh", "de"}
+VALID_SCRIPTS = {"ja", "zh-Hans", "zh-Hant", "de"}
 VALID_LEVELS = {
     "N5", "N4", "N3", "N2", "N1",
     "HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "HSK7-9",
+    "A1", "A2", "B1", "B2", "C1", "C2",
 }
 VALID_ANALYSIS_SOURCES = {"offline", "ai"}
 _BOOK_ID_RE = re.compile(r"^book_[0-9a-f]{12}$")
@@ -59,7 +60,7 @@ def validate_content_pack(pack: Dict[str, Any]) -> None:
     assert isinstance(vocab, dict), "vocab must be a dict"
 
     for vkey, entry in vocab.items():
-        assert vkey.startswith(("ja:", "zh:")), f"Invalid vocab key prefix: {vkey}"
+        assert vkey.startswith(("ja:", "zh:", "de:")), f"Invalid vocab key prefix: {vkey}"
         for field_name in (
             "lemma", "language", "reading", "simplified", "traditional",
             "han_viet", "level", "pos", "meanings_vi", "meanings_en",
@@ -68,6 +69,8 @@ def validate_content_pack(pack: Dict[str, Any]) -> None:
         assert entry["language"] in VALID_LANGUAGES
         if entry["language"] == "ja":
             assert vkey == f"ja:{entry['lemma']}", f"JA vocab key mismatch: {vkey}"
+        elif entry["language"] == "de":
+            assert vkey == f"de:{entry['lemma']}", f"DE vocab key mismatch: {vkey}"
         else:
             assert entry["simplified"] is not None, f"ZH vocab {vkey} missing simplified"
             assert vkey == f"zh:{entry['simplified']}", f"ZH vocab key mismatch: {vkey}"
@@ -150,7 +153,7 @@ def validate_sentence_analysis(analysis: Dict[str, Any]) -> None:
 def _validate_vocab_dict(vocab: Any) -> Dict[str, Any]:
     assert isinstance(vocab, dict), "vocab must be a dict"
     for vkey, entry in vocab.items():
-        assert vkey.startswith(("ja:", "zh:")), f"Invalid vocab key prefix: {vkey}"
+        assert vkey.startswith(("ja:", "zh:", "de:")), f"Invalid vocab key prefix: {vkey}"
         for field_name in (
             "lemma", "language", "reading", "simplified", "traditional",
             "han_viet", "level", "pos", "meanings_vi", "meanings_en",
@@ -159,6 +162,8 @@ def _validate_vocab_dict(vocab: Any) -> Dict[str, Any]:
         assert entry["language"] in VALID_LANGUAGES
         if entry["language"] == "ja":
             assert vkey == f"ja:{entry['lemma']}", f"JA vocab key mismatch: {vkey}"
+        elif entry["language"] == "de":
+            assert vkey == f"de:{entry['lemma']}", f"DE vocab key mismatch: {vkey}"
         else:
             assert entry["simplified"] is not None, f"ZH vocab {vkey} missing simplified"
             assert vkey == f"zh:{entry['simplified']}", f"ZH vocab key mismatch: {vkey}"

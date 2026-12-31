@@ -18,8 +18,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JsStack } from '../../src/ui/navigation/JsStack';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  analyzeSentenceWithGemini,
+  analyzeArticleBatchWithAi,
+  analyzeSentenceWithKeyRotation,
   Article,
+  BatchAiProgress,
+  BatchAiSentenceInput,
   BookWithProgress,
   buildOfflineSentenceAnalysis,
   buildTitleSentence,
@@ -27,6 +30,7 @@ import {
   HighlightMode,
   makeSentenceAnalysisKey,
   Paragraph,
+  resolveGeminiKeyList,
   Sentence,
   SentenceAnalysis,
   SentenceTTSPlayer,
@@ -89,11 +93,25 @@ type ReaderListItem =
 
 const ParaSeparator = () => <View style={styles.paraGap} />;
 
+const DE_CLOSE_PUNCT_RE = /^[.,!?;:)\]}"»›…—–]/;
+const DE_OPEN_PUNCT_RE = /^[(\[{"«‹„]$/;
+
+function needsGermanGap(prevTok: Token | undefined, curTok: Token): boolean {
+  if (!prevTok) return false;
+  const prev = prevTok.s;
+  const cur = curTok.s;
+  if (!prev.trim() || !cur.trim()) return false;
+  if (DE_CLOSE_PUNCT_RE.test(cur)) return false;
+  if (DE_OPEN_PUNCT_RE.test(prev)) return false;
+  return true;
+}
+
 interface ParagraphCardProps {
   paragraph: Paragraph;
   paraListIdx: number;
   theme: ThemeColors;
   showRuby: boolean;
+  isSpaceSeparated: boolean;
   highlightMode: HighlightMode;
   hiddenLevels: ReadonlySet<string>;
   fontSize: number;
@@ -116,6 +134,7 @@ const ParagraphCard = React.memo(function ParagraphCard({
   paraListIdx,
   theme,
   showRuby,
+  isSpaceSeparated,
   highlightMode,
   hiddenLevels,
   fontSize,
@@ -125,6 +144,7 @@ const ParagraphCard = React.memo(function ParagraphCard({
   onPressToken,
   onLongPressSentence,
 }: ParagraphCardProps) {
+  const spaceGapWidth = Math.round(fontSize * 0.22);
   return (
     <View style={styles.paragraphCard}>
       <View style={styles.sentencesCol}>
@@ -148,12 +168,12 @@ const ParagraphCard = React.memo(function ParagraphCard({
               <View style={styles.tokensFlow}>
                 {sent.tokens.map((tok, tIdx) => {
                   const tokenKey = `${paragraph.index}:${sent.index}:${tIdx}`;
-                  return (
+                  const rubyNode = (
                     <RubyToken
-                      key={tokenKey}
                       token={tok}
                       theme={theme}
                       showRuby={showRuby}
+                      isSpaceSeparated={isSpaceSeparated}
                       highlightMode={highlightMode}
                       hiddenLevels={hiddenLevels}
                       selected={selectedTokenKey === tokenKey}
@@ -168,6 +188,17 @@ const ParagraphCard = React.memo(function ParagraphCard({
                       onLongPressSentence={onLongPressSentence}
                     />
                   );
+                  if (isSpaceSeparated && needsGermanGap(sent.tokens[tIdx - 1], tok)) {
+                    return (
+                      <View
+                        key={tokenKey}
+                        style={{ marginLeft: spaceGapWidth }}
+                      >
+                        {rubyNode}
+                      </View>
+                    );
+                  }
+                  return <React.Fragment key={tokenKey}>{rubyNode}</React.Fragment>;
                 })}
               </View>
             </View>
@@ -345,6 +376,22 @@ export default function ArticleReaderScreen() {
   const analysisIdxRef = useRef<number>(-1);
   const analysisRequestIdRef = useRef<number>(0);
 
+  // Resumable whole-article / chapter AI analysis state
+  const [analyzedKeysCount, setAnalyzedKeysCount] = useState(0);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<BatchAiProgress | null>(
+    null
+  );
+  const batchStopRef = useRef(false);
+  const batchMountedRef = useRef(true);
+
+  const geminiKeyList = useMemo(
+    () => resolveGeminiKeyList(settings),
+    [settings]
+  );
+  const hasGeminiKey = geminiKeyList.length > 0;
+  const isSpaceSeparated = article?.language === 'de';
+
   // Offline TTS player (state isolated inside IsolatedTTSBar so silent scroll causes 0 FlatList re-renders)
   const playerRef = useRef<SentenceTTSPlayer | null>(null);
   if (!playerRef.current) {
@@ -435,6 +482,68 @@ export default function ArticleReaderScreen() {
   );
   const titleSentenceRef = useRef<Sentence | null>(null);
   titleSentenceRef.current = titleSentence;
+
+  // Deduplicated sentence list for whole-article / chapter resumable AI analysis
+  const batchSentenceInputs = useMemo<BatchAiSentenceInput[]>(() => {
+    if (!article) return [];
+    const seen = new Set<string>();
+    const list: BatchAiSentenceInput[] = [];
+    const push = (
+      sentenceKey: string,
+      sentenceText: string,
+      existingTranslationVi?: string
+    ) => {
+      const text = sentenceText.trim();
+      if (!text || seen.has(sentenceKey)) return;
+      seen.add(sentenceKey);
+      list.push({ sentenceKey, sentenceText: text, existingTranslationVi });
+    };
+    if (titleSentence && titleSentence.text.trim()) {
+      push(
+        `${article.id}:title`,
+        titleSentence.text,
+        article.title_vi || undefined
+      );
+    }
+    for (const item of flattened) {
+      push(
+        makeSentenceAnalysisKey(article.language, item.sentence.text),
+        item.sentence.text,
+        item.sentence.translation_vi || undefined
+      );
+    }
+    return list;
+  }, [article, titleSentence, flattened]);
+
+  const refreshAnalyzedCount = useCallback(async () => {
+    const currentRepo = repoRef.current;
+    if (!currentRepo || batchSentenceInputs.length === 0) {
+      setAnalyzedKeysCount(0);
+      return;
+    }
+    try {
+      const doneSet = await currentRepo.getAnalyzedSentenceKeys(
+        batchSentenceInputs.map((s) => s.sentenceKey)
+      );
+      if (batchMountedRef.current) {
+        setAnalyzedKeysCount(doneSet.size);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, [batchSentenceInputs]);
+
+  useEffect(() => {
+    batchMountedRef.current = true;
+    return () => {
+      batchMountedRef.current = false;
+      batchStopRef.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    void refreshAnalyzedCount();
+  }, [refreshAnalyzedCount]);
 
   const wordSwipeFilter = useCallback(
     (tok: Token) => isTokenHighlighted(tok, highlightMode, hiddenLevelsSet),
@@ -537,6 +646,10 @@ export default function ArticleReaderScreen() {
     setAiLoading(false);
     analysisIdxRef.current = -1;
     analysisRequestIdRef.current += 1;
+    batchStopRef.current = true;
+    setBatchRunning(false);
+    setBatchProgress(null);
+    setAnalyzedKeysCount(0);
     setBookInfo(null);
     setBookChapters([]);
     lastSavedParaRef.current = -1;
@@ -758,13 +871,14 @@ export default function ArticleReaderScreen() {
     };
   }, [persistBookProgress]);
 
-  // Auto-stop TTS whenever the user leaves this article/chapter screen
+  // Auto-stop TTS and gracefully pause batch AI whenever the user leaves this article/chapter screen
   // (screen lock keeps the route focused so background playback continues uninterrupted)
   useFocusEffect(
     useCallback(() => {
       return () => {
         playerRef.current?.stop();
         setActiveSentenceIdx(null);
+        batchStopRef.current = true;
       };
     }, [])
   );
@@ -1026,8 +1140,30 @@ export default function ArticleReaderScreen() {
       setSelectedPos(nextPos);
       selectedTokenKeyRef.current = tokenKey;
 
-      const vid = token.vid;
-      const cachedVocab = vid ? (vocabCacheRef.current.get(vid) ?? null) : null;
+      const rawVid = token.vid;
+      const cache = vocabCacheRef.current;
+      let vid = rawVid;
+      let cachedVocab = vid ? (cache.get(vid) ?? null) : null;
+
+      if (!cachedVocab && currentArticle.language === 'de') {
+        const candidates = [
+          token.l ? `de:${token.l}` : null,
+          token.s ? `de:${token.s}` : null,
+          token.l ? `de:${token.l.toLowerCase()}` : null,
+          token.s ? `de:${token.s.toLowerCase()}` : null,
+        ].filter((c): c is string => Boolean(c));
+        for (const cand of candidates) {
+          const hit = cache.get(cand);
+          if (hit) {
+            vid = cand;
+            cachedVocab = hit;
+            break;
+          }
+        }
+        if (!vid && candidates.length > 0) {
+          vid = candidates[0];
+        }
+      }
 
       setPopupCtx({
         token,
@@ -1042,14 +1178,17 @@ export default function ArticleReaderScreen() {
       });
 
       if (vid && !cachedVocab && repoRef.current) {
+        const lookupVid = vid;
         void repoRef.current
-          .getVocabById(vid)
+          .getVocabById(lookupVid)
           .then((fetched) => {
             if (!fetched) return;
-            vocabCacheRef.current.set(vid, fetched);
+            vocabCacheRef.current.set(lookupVid, fetched);
             if (selectedTokenKeyRef.current !== tokenKey) return;
             setPopupCtx((prev) =>
-              prev && prev.vocabId === vid ? { ...prev, vocab: fetched } : prev
+              prev && prev.vocabId === lookupVid
+                ? { ...prev, vocab: fetched }
+                : prev
             );
           })
           .catch(() => {
@@ -1107,25 +1246,56 @@ export default function ArticleReaderScreen() {
 
   const handleRunAiAnalysis = useCallback(async () => {
     if (!analysisTarget || !repo) return;
+    if (geminiKeyList.length === 0) {
+      setAiError('Chưa có Gemini API key. Hãy thêm key trong tab Cài đặt.');
+      return;
+    }
     setAiLoading(true);
     setAiError(null);
     try {
-      const result = await analyzeSentenceWithGemini({
+      const result = await analyzeSentenceWithKeyRotation({
         sentenceText: analysisTarget.sentenceText,
         language: analysisTarget.language,
         script: analysisTarget.script,
         existingTranslationVi: analysisTarget.existingTranslationVi,
-        apiKey: settings.geminiApiKey,
+        keys: geminiKeyList,
         model: settings.geminiModel,
       });
+      if (!result.analysis) {
+        setAiError(
+          result.quotaExhausted
+            ? result.error ||
+                'Tất cả Gemini API key đều đã hết quota. Vui lòng thêm key mới trong Cài đặt hoặc thử lại sau.'
+            : result.error || 'Không thể phân tích câu bằng Gemini AI.'
+        );
+        return;
+      }
+
       await repo.saveSentenceAnalysis(
         analysisTarget.sentenceKey,
         analysisTarget.sentenceText,
         analysisTarget.language,
         analysisTarget.script,
-        result
+        result.analysis
       );
-      setAnalysisData(result);
+
+      if (
+        result.analysis.vocab_items &&
+        result.analysis.vocab_items.length > 0
+      ) {
+        const savedEntries = await repo.upsertAiVocabItems(
+          analysisTarget.language,
+          result.analysis.vocab_items
+        );
+        const cache = vocabCacheRef.current;
+        for (const [k, v] of Object.entries(savedEntries)) {
+          cache.set(k, v);
+        }
+        setVocabCacheVersion((v) => v + 1);
+      }
+
+      setAnalysisData(result.analysis);
+      void refreshAnalyzedCount();
     } catch (err) {
       setAiError(
         err instanceof Error
@@ -1135,7 +1305,104 @@ export default function ArticleReaderScreen() {
     } finally {
       setAiLoading(false);
     }
-  }, [analysisTarget, repo, settings.geminiApiKey, settings.geminiModel]);
+  }, [
+    analysisTarget,
+    repo,
+    geminiKeyList,
+    settings.geminiModel,
+    refreshAnalyzedCount,
+  ]);
+
+  const handleStartBatchAi = useCallback(async () => {
+    const currentArticle = articleRef.current;
+    const currentRepo = repoRef.current;
+    if (!currentArticle || !currentRepo || batchRunning) return;
+    if (batchSentenceInputs.length === 0) return;
+
+    if (geminiKeyList.length === 0) {
+      router.push('/(tabs)/settings');
+      return;
+    }
+
+    batchStopRef.current = false;
+    setBatchRunning(true);
+    setBatchProgress({
+      completed: analyzedKeysCount,
+      total: batchSentenceInputs.length,
+      skippedAlreadyAi: 0,
+      newlyAnalyzed: 0,
+      savedVocabCount: 0,
+      activeKeyIndex: 0,
+      activeKeyLabel: geminiKeyList[0]?.label ?? 'Key 1',
+      rotatedCount: 0,
+      status: 'running',
+    });
+
+    try {
+      const finalProgress = await analyzeArticleBatchWithAi({
+        sentences: batchSentenceInputs,
+        language: currentArticle.language,
+        script: currentArticle.script,
+        settings,
+        repo: currentRepo,
+        shouldStop: () => batchStopRef.current,
+        onProgress: (prog) => {
+          if (prog.lastVocabEntries) {
+            const cache = vocabCacheRef.current;
+            for (const [k, v] of Object.entries(prog.lastVocabEntries)) {
+              cache.set(k, v);
+            }
+            if (batchMountedRef.current) {
+              setVocabCacheVersion((v) => v + 1);
+            }
+          }
+          if (batchMountedRef.current) {
+            setBatchProgress(prog);
+            setAnalyzedKeysCount(prog.completed);
+          }
+        },
+      });
+      if (batchMountedRef.current) {
+        setBatchProgress(finalProgress);
+        setAnalyzedKeysCount(finalProgress.completed);
+      }
+      void refreshAnalyzedCount();
+    } catch (err) {
+      if (batchMountedRef.current) {
+        setBatchProgress((prev) => ({
+          completed: prev?.completed ?? analyzedKeysCount,
+          total: batchSentenceInputs.length,
+          skippedAlreadyAi: prev?.skippedAlreadyAi ?? 0,
+          newlyAnalyzed: prev?.newlyAnalyzed ?? 0,
+          savedVocabCount: prev?.savedVocabCount ?? 0,
+          activeKeyIndex: prev?.activeKeyIndex ?? 0,
+          activeKeyLabel: prev?.activeKeyLabel ?? '',
+          rotatedCount: prev?.rotatedCount ?? 0,
+          status: 'error',
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Lỗi không xác định khi phân tích AI.',
+        }));
+      }
+    } finally {
+      if (batchMountedRef.current) {
+        setBatchRunning(false);
+      }
+    }
+  }, [
+    batchRunning,
+    batchSentenceInputs,
+    geminiKeyList,
+    settings,
+    analyzedKeysCount,
+    router,
+    refreshAnalyzedCount,
+  ]);
+
+  const handlePauseBatchAi = useCallback(() => {
+    batchStopRef.current = true;
+  }, []);
 
   const handleAddToDeck = useCallback(
     async (deckId: string, ctx: WordPopupContext): Promise<boolean> => {
@@ -1510,6 +1777,7 @@ export default function ArticleReaderScreen() {
           paraListIdx={item.listIndex}
           theme={theme}
           showRuby={showRuby}
+          isSpaceSeparated={isSpaceSeparated}
           highlightMode={highlightMode}
           hiddenLevels={hiddenLevelsSet}
           fontSize={currentFontSize}
@@ -1529,6 +1797,7 @@ export default function ArticleReaderScreen() {
       footerContent,
       theme,
       showRuby,
+      isSpaceSeparated,
       highlightMode,
       hiddenLevelsSet,
       currentFontSize,
@@ -1593,12 +1862,12 @@ export default function ArticleReaderScreen() {
           <View style={styles.titleTokensFlow}>
             {titleSentence.tokens.map((tok, tIdx) => {
               const tokenKey = `title:${tIdx}`;
-              return (
+              const rubyNode = (
                 <RubyToken
-                  key={tokenKey}
                   token={tok}
                   theme={theme}
                   showRuby={showRuby}
+                  isSpaceSeparated={isSpaceSeparated}
                   highlightMode={highlightMode}
                   hiddenLevels={hiddenLevelsSet}
                   selected={selectedTitleTokenKey === tokenKey}
@@ -1613,6 +1882,20 @@ export default function ArticleReaderScreen() {
                   onLongPressSentence={handleLongPressSentence}
                 />
               );
+              if (
+                isSpaceSeparated &&
+                needsGermanGap(titleSentence.tokens[tIdx - 1], tok)
+              ) {
+                return (
+                  <View
+                    key={tokenKey}
+                    style={{ marginLeft: Math.round(titleFontSize * 0.22) }}
+                  >
+                    {rubyNode}
+                  </View>
+                );
+              }
+              return <React.Fragment key={tokenKey}>{rubyNode}</React.Fragment>;
             })}
           </View>
         ) : (
@@ -1628,6 +1911,137 @@ export default function ArticleReaderScreen() {
           onToggleLevel={(lvl) => void toggleHighlightLevel(lvl)}
         />
 
+        {/* Compact Whole-Article / Chapter Resumable AI Analysis Bar */}
+        {batchSentenceInputs.length > 0 ? (() => {
+          const total = batchSentenceInputs.length;
+          const done = Math.min(analyzedKeysCount, total);
+          const allDone = total > 0 && done >= total && !batchRunning;
+          const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+          const actionLabel = allDone
+            ? 'Đã phân tích xong'
+            : done > 0
+              ? `Tiếp tục phân tích (${done}/${total})`
+              : 'Phân tích AI cả bài';
+
+          return (
+            <View
+              style={[
+                styles.batchAiCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: allDone ? theme.success + '55' : theme.borderSubtle,
+                },
+              ]}
+            >
+              <View style={styles.batchAiTopRow}>
+                <View style={styles.batchAiInfo}>
+                  <Ionicons
+                    name={allDone ? 'checkmark-circle' : 'sparkles-outline'}
+                    size={16}
+                    color={allDone ? theme.success : theme.primary}
+                  />
+                  <Text style={[styles.batchAiStatus, { color: theme.text }]}>
+                    {batchRunning && batchProgress
+                      ? `Đang phân tích câu ${Math.min(batchProgress.completed + 1, total)}/${total} · ${batchProgress.activeKeyLabel || 'Key'}`
+                      : `Đã phân tích ${done}/${total} câu`}
+                  </Text>
+                </View>
+
+                {batchRunning ? (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={handlePauseBatchAi}
+                    style={[
+                      styles.batchAiBtn,
+                      {
+                        backgroundColor: theme.warningBg,
+                        borderColor: theme.warning + '55',
+                      },
+                    ]}
+                  >
+                    <ActivityIndicator size="small" color={theme.warning} />
+                    <Text
+                      style={[styles.batchAiBtnText, { color: theme.warning }]}
+                    >
+                      Tạm dừng
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    disabled={allDone}
+                    onPress={() => void handleStartBatchAi()}
+                    style={[
+                      styles.batchAiBtn,
+                      {
+                        backgroundColor: allDone
+                          ? theme.successBg
+                          : theme.primaryMuted,
+                        borderColor: allDone
+                          ? theme.success + '55'
+                          : theme.primary + '55',
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.batchAiBtnText,
+                        { color: allDone ? theme.success : theme.primary },
+                      ]}
+                    >
+                      {hasGeminiKey || allDone ? actionLabel : 'Thêm API Key'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {(batchRunning || (done > 0 && done < total)) ? (
+                <View
+                  style={[
+                    styles.batchProgressTrack,
+                    { backgroundColor: theme.surfaceAlt },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.batchProgressFill,
+                      {
+                        width: `${pct}%`,
+                        backgroundColor: allDone
+                          ? theme.success
+                          : theme.primary,
+                      },
+                    ]}
+                  />
+                </View>
+              ) : null}
+
+              {batchProgress && batchProgress.savedVocabCount > 0 ? (
+                <Text style={[styles.batchAiSub, { color: theme.success }]}>
+                  Đã lưu {batchProgress.savedVocabCount} từ mới offline (chạm từ
+                  để tra nghĩa ngay).
+                </Text>
+              ) : null}
+
+              {batchProgress?.status === 'quota_exhausted' ? (
+                <Text style={[styles.batchAiSub, { color: theme.warning }]}>
+                  Tất cả API key đều đã hết quota hôm nay. Tiến độ {done}/
+                  {total} câu đã lưu offline — bấm "Tiếp tục phân tích" sau để
+                  chạy tiếp.
+                </Text>
+              ) : batchProgress?.status === 'paused' && !batchRunning ? (
+                <Text style={[styles.batchAiSub, { color: theme.textMuted }]}>
+                  Đã tạm dừng. Tiến độ đã được lưu offline.
+                </Text>
+              ) : batchProgress?.status === 'error' && batchProgress.error ? (
+                <Text style={[styles.batchAiSub, { color: theme.danger }]}>
+                  {batchProgress.error}
+                </Text>
+              ) : null}
+            </View>
+          );
+        })() : null}
+
         <Text style={[styles.tipText, { color: theme.textMuted }]}>
           Chạm từ để tra nghĩa · Ấn giữ từ bất kỳ để phân tích câu.
         </Text>
@@ -1637,6 +2051,7 @@ export default function ArticleReaderScreen() {
     article,
     theme,
     isBookChapter,
+    isSpaceSeparated,
     bookInfo,
     titleSentence,
     showRuby,
@@ -1648,6 +2063,13 @@ export default function ArticleReaderScreen() {
     handleLongPressSentence,
     settings.hiddenHighlightLevels,
     toggleHighlightLevel,
+    batchSentenceInputs.length,
+    analyzedKeysCount,
+    batchRunning,
+    batchProgress,
+    hasGeminiKey,
+    handleStartBatchAi,
+    handlePauseBatchAi,
   ]);
 
   if (loading) {
@@ -1807,7 +2229,9 @@ export default function ArticleReaderScreen() {
         defaultDeckId={
           article.language === 'ja'
             ? settings.defaultDeckIdJa
-            : settings.defaultDeckIdZh
+            : article.language === 'de'
+              ? settings.defaultDeckIdDe
+              : settings.defaultDeckIdZh
         }
         onClose={handleCloseWordPopup}
         onAddToDeck={handleAddToDeck}
@@ -1825,7 +2249,7 @@ export default function ArticleReaderScreen() {
         analysis={analysisData}
         theme={theme}
         ttsRate={ttsRateRef.current}
-        hasGeminiKey={Boolean(settings.geminiApiKey.trim())}
+        hasGeminiKey={hasGeminiKey}
         aiLoading={aiLoading}
         aiError={aiError}
         canPrevSentence={
@@ -1927,6 +2351,56 @@ const styles = StyleSheet.create({
   tipText: {
     fontSize: 12,
     fontStyle: 'italic',
+  },
+  batchAiCard: {
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    gap: spacing.xs + 2,
+  },
+  batchAiTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  batchAiInfo: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  batchAiStatus: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  batchAiBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  batchAiBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  batchProgressTrack: {
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  batchProgressFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  batchAiSub: {
+    fontSize: 11.5,
+    lineHeight: 16,
   },
   paraGap: {
     height: spacing.md,

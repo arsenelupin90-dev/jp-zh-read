@@ -294,6 +294,7 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
     analysis?.translation_vi?.trim() || target.existingTranslationVi?.trim() || '';
   const clauses = analysis?.clauses ?? [];
   const grammarPoints = analysis?.grammar_points ?? [];
+  const vocabItems = analysis?.vocab_items ?? [];
 
   const handleSpeakSentence = async () => {
     setSpeaking(true);
@@ -411,6 +412,14 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
                   fg={isAi ? theme.primary : theme.textMuted}
                   border={isAi ? theme.primary + '55' : theme.borderSubtle}
                 />
+                {isAi && vocabItems.length > 0 ? (
+                  <Badge
+                    label={`Đã lưu ${vocabItems.length} từ vựng offline`}
+                    bg={theme.successBg}
+                    fg={theme.success}
+                    border={theme.success + '55'}
+                  />
+                ) : null}
               </View>
               <TouchableOpacity
                 activeOpacity={0.75}
@@ -644,6 +653,105 @@ export const SentenceAnalysisModal = React.memo(function SentenceAnalysisModal({
                 </View>
               )}
             </View>
+
+            {/* AI-Extracted Offline Vocabulary */}
+            {vocabItems.length > 0 ? (
+              <View style={styles.section}>
+                <View style={styles.vocabSectionHeader}>
+                  <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                    Từ vựng AI trích xuất ({vocabItems.length}):
+                  </Text>
+                  <Badge
+                    label="Đã lưu offline"
+                    bg={theme.successBg}
+                    fg={theme.success}
+                    border={theme.success + '55'}
+                  />
+                </View>
+                <View style={styles.bulletList}>
+                  {vocabItems.map((item, idx) => {
+                    const lvlColors = item.level
+                      ? getLevelBadgeColors(theme, item.level)
+                      : null;
+                    const primaryMeaning =
+                      item.meanings_vi?.length
+                        ? item.meanings_vi.join('; ')
+                        : item.meanings_en?.join('; ') || '';
+                    return (
+                      <View
+                        key={`vocab-${item.lemma}-${idx}`}
+                        style={[
+                          styles.grammarCard,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <View style={styles.grammarTopRow}>
+                          <Text
+                            style={[
+                              styles.vocabLemma,
+                              { color: theme.text },
+                            ]}
+                          >
+                            {item.lemma}
+                          </Text>
+                          {item.reading && target.language !== 'de' ? (
+                            <Text
+                              style={[
+                                styles.vocabReading,
+                                { color: theme.textSecondary },
+                              ]}
+                            >
+                              {item.reading}
+                            </Text>
+                          ) : null}
+                          {item.level && lvlColors ? (
+                            <Badge
+                              label={item.level}
+                              bg={lvlColors.bg}
+                              fg={lvlColors.fg}
+                              border={lvlColors.border}
+                            />
+                          ) : null}
+                          {item.pos ? (
+                            <Text
+                              style={[
+                                styles.vocabPos,
+                                { color: theme.textMuted },
+                              ]}
+                            >
+                              {item.pos}
+                            </Text>
+                          ) : null}
+                        </View>
+                        {target.language !== 'de' && item.han_viet ? (
+                          <Text
+                            style={[
+                              styles.vocabHanViet,
+                              { color: theme.hanVietText },
+                            ]}
+                          >
+                            Hán-Việt: {item.han_viet}
+                          </Text>
+                        ) : null}
+                        {primaryMeaning ? (
+                          <Text
+                            style={[
+                              styles.grammarExplanation,
+                              { color: theme.textSecondary },
+                            ]}
+                          >
+                            {primaryMeaning}
+                          </Text>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
 
             {/* AI Error banner */}
             {aiError ? (
@@ -942,6 +1050,29 @@ const styles = StyleSheet.create({
   grammarExplanation: {
     fontSize: 13,
     lineHeight: 19,
+  },
+  vocabSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  vocabLemma: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  vocabReading: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  vocabPos: {
+    fontSize: 11.5,
+    fontStyle: 'italic',
+  },
+  vocabHanViet: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   hintBox: {
     flexDirection: 'row',

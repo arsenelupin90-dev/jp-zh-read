@@ -26,6 +26,7 @@ from pipeline.src.models import (
     validate_book_pack,
     validate_books_manifest,
 )
+from pipeline.src.nlp.de_analyzer import GermanAnalyzer
 from pipeline.src.nlp.ja_analyzer import JapaneseAnalyzer
 from pipeline.src.nlp.sentence_analyzer import analyze_sentence_offline
 from pipeline.src.nlp.zh_analyzer import ChineseAnalyzer
@@ -268,7 +269,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--out", type=str, default="pipeline/books_out", help="Output directory (default: pipeline/books_out).")
     parser.add_argument(
         "--lang",
-        choices=("auto", "ja", "zh-Hans", "zh-Hant"),
+        choices=("auto", "ja", "zh-Hans", "zh-Hant", "de"),
         default="auto",
         help="Language/script override (default: auto).",
     )
@@ -314,11 +315,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         dict_lookup = DictionaryLookup()
         ja_analyzer = JapaneseAnalyzer()
         zh_analyzer = ChineseAnalyzer()
+        de_analyzer = GermanAnalyzer()
         packager = Packager(
             dict_lookup=dict_lookup,
             translator=translator,
             ja_analyzer=ja_analyzer,
             zh_analyzer=zh_analyzer,
+            de_analyzer=de_analyzer,
         )
 
         for file_path in files:

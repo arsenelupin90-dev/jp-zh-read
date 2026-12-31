@@ -24,9 +24,21 @@ import {
 import { useApp } from '../../src/ui/context/AppContext';
 import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
+import {
+  PickerModal,
+  PickerOption,
+  PickerTrigger,
+} from '../../src/ui/components/PickerModal';
 import { getScriptLabel, radius, spacing } from '../../src/ui/theme';
 
 type LangFilter = 'all' | Language;
+
+const BOOK_LANG_OPTIONS: PickerOption<LangFilter>[] = [
+  { value: 'all', label: 'Tất cả ngôn ngữ' },
+  { value: 'ja', label: 'Tiếng Nhật' },
+  { value: 'zh', label: 'Tiếng Trung' },
+  { value: 'de', label: 'Tiếng Đức' },
+];
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '';
@@ -43,6 +55,7 @@ export default function BooksScreen() {
   const [books, setBooks] = useState<BookWithProgress[]>([]);
   const [loading, setLoading] = useState(true);
   const [langFilter, setLangFilter] = useState<LangFilter>('all');
+  const [langPickerOpen, setLangPickerOpen] = useState(false);
   const [importingLocal, setImportingLocal] = useState(false);
 
   // Wi-Fi PC modal state
@@ -371,42 +384,36 @@ export default function BooksScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Language filter chips */}
+        {/* Language filter popup trigger */}
         <View style={styles.filterRow}>
-          {(
-            [
-              { key: 'all', label: 'Tất cả' },
-              { key: 'ja', label: 'Tiếng Nhật' },
-              { key: 'zh', label: 'Tiếng Trung' },
-            ] as const
-          ).map((chip) => {
-            const active = langFilter === chip.key;
-            return (
-              <TouchableOpacity
-                key={chip.key}
-                activeOpacity={0.75}
-                onPress={() => setLangFilter(chip.key)}
-                style={[
-                  styles.filterChip,
-                  {
-                    backgroundColor: active
-                      ? theme.primary
-                      : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    { color: active ? theme.primaryText : theme.textSecondary },
-                  ]}
-                >
-                  {chip.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+          <PickerTrigger
+            label={
+              langFilter === 'all'
+                ? 'Lọc theo ngôn ngữ: Tất cả'
+                : (BOOK_LANG_OPTIONS.find((o) => o.value === langFilter)
+                    ?.label ?? 'Ngôn ngữ')
+            }
+            active={langFilter !== 'all'}
+            icon="globe-outline"
+            theme={theme}
+            onPress={() => setLangPickerOpen(true)}
+          />
+          {langFilter !== 'all' ? (
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setLangFilter('all')}
+              style={[
+                styles.resetLangBtn,
+                {
+                  backgroundColor: theme.dangerBg,
+                  borderColor: theme.danger + '40',
+                },
+              ]}
+              accessibilityLabel="Đặt lại ngôn ngữ"
+            >
+              <Ionicons name="refresh-outline" size={14} color={theme.danger} />
+            </TouchableOpacity>
+          ) : null}
         </View>
       </View>
 
@@ -618,6 +625,16 @@ export default function BooksScreen() {
           </View>
         </View>
       </Modal>
+
+      <PickerModal
+        visible={langPickerOpen}
+        title="Chọn ngôn ngữ sách"
+        options={BOOK_LANG_OPTIONS}
+        selectedValue={langFilter}
+        theme={theme}
+        onSelect={(val) => setLangFilter(val)}
+        onClose={() => setLangPickerOpen(false)}
+      />
     </View>
   );
 }
@@ -659,17 +676,16 @@ const styles = StyleSheet.create({
   },
   filterRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.sm,
   },
-  filterChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
+  resetLangBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
-  },
-  filterChipText: {
-    fontSize: 12.5,
-    fontWeight: '600',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   listContent: {
     padding: spacing.lg,

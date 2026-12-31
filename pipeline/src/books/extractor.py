@@ -31,7 +31,8 @@ _CHAPTER_TITLE_RE = re.compile(
     r"^(?:"
     r"第[一二三四五六七八九十百千万〇零0-9０-９]+[章回話節部巻編卷话节](?:[\s　:：—\-–・、].{0,45})?"
     r"|(?:プロローグ|エピローグ|序章|終章|あとがき|前書き|まえがき|序言|楔子|尾声|尾聲|番外(?:編|篇)?|後記|后记|前言|引子)(?:[\s　:：—\-–・].{0,40})?"
-    r"|(?:CHAPTER|Chapter)\s+[0-9IVXLCDM]+(?:[\s:：—\-–.].{0,45})?"
+    r"|(?:CHAPTER|Chapter|Kapitel|KAPITEL|Teil|TEIL|Abschnitt|ABSCHNITT)\s+[0-9IVXLCDM]+(?:[\s:：—\-–.].{0,45})?"
+    r"|(?:Prolog|PROLOG|Epilog|EPILOG|Vorwort|VORWORT|Nachwort|NACHWORT)(?:[\s:：—\-–.].{0,45})?"
     r")$"
 )
 
@@ -60,6 +61,8 @@ _HEADING_STYLE_PREFIXES = (
     "标题 2",
     "标题1",
     "标题2",
+    "überschrift 1",
+    "überschrift 2",
 )
 
 _DRM_KEYWORDS = ("drm", "encrypt", "encrypted", "protection", "protected", "adept", "kfx")
@@ -82,8 +85,8 @@ class ExtractedChapter:
 class ExtractedBook:
     title: str
     author: str
-    language: str  # "ja" | "zh"
-    script: str    # "ja" | "zh-Hans" | "zh-Hant"
+    language: str  # "ja" | "zh" | "de"
+    script: str    # "ja" | "zh-Hans" | "zh-Hant" | "de"
     description: str
     chapters: List[ExtractedChapter] = field(default_factory=list)
 
@@ -268,8 +271,28 @@ def _is_drm_error(msg: str) -> bool:
     return any(kw in low for kw in _DRM_KEYWORDS)
 
 
+_DE_STOPWORDS = frozenset({
+    "der", "die", "das", "und", "ist", "ein", "eine", "nicht", "ich", "sie",
+    "es", "von", "zu", "mit", "auf", "für", "auch", "sich", "dem", "den",
+    "des", "aber", "wie", "über", "nach", "bei", "aus", "sind", "war", "hat",
+    "haben", "werden", "wird", "kann", "oder", "dass", "weil", "wenn", "zur",
+    "zum", "einem", "einen", "einer", "noch", "nur", "sehr",
+})
+_DE_UMLAUT_RE = re.compile(r"[äöüßÄÖÜ]")
+_DE_WORD_RE = re.compile(r"[A-Za-zÄÖÜäöüß]+")
+
+
+def _looks_german(sample: str) -> bool:
+    words = _DE_WORD_RE.findall(sample or "")
+    if not words:
+        return False
+    stop_hits = sum(1 for w in words if w.lower() in _DE_STOPWORDS)
+    umlaut_hits = len(_DE_UMLAUT_RE.findall(sample or ""))
+    return stop_hits >= 3 or (umlaut_hits >= 2 and stop_hits >= 1)
+
+
 def detect_language_and_script(sample_text: str) -> Tuple[str, str]:
-    """Detect ('ja', 'ja'), ('zh', 'zh-Hans'), or ('zh', 'zh-Hant') from sample text."""
+    """Detect ('ja', 'ja'), ('zh', 'zh-Hans'), ('zh', 'zh-Hant'), or ('de', 'de') from sample text."""
     sample = (sample_text or "")[:12000]
     kana_count = len(_KANA_RE.findall(sample))
     cjk_count = len(_CJK_RE.findall(sample))
@@ -279,7 +302,11 @@ def detect_language_and_script(sample_text: str) -> Tuple[str, str]:
         return ("ja", "ja")
 
     if cjk_count == 0:
-        return ("ja", "ja") if kana_count > 0 else ("zh", "zh-Hans")
+        if kana_count > 0:
+            return ("ja", "ja")
+        if _looks_german(sample):
+            return ("de", "de")
+        return ("zh", "zh-Hans")
 
     try:
         from opencc import OpenCC  # type: ignore
@@ -402,7 +429,11 @@ def _split_paragraphs_into_chapters(paragraphs: List[str]) -> List[ExtractedChap
 def _filter_short_chapters(chapters: List[ExtractedChapter]) -> List[ExtractedChapter]:
     if not chapters:
         return []
-    kept = [ch for ch in chapters if _count_cjk_kana("".join(ch.paragraphs)) >= _MIN_CHAPTER_CJK_KANA]
+    kept = [
+        ch for ch in chapters
+        if _count_cjk_kana("".join(ch.paragraphs)) >= _MIN_CHAPTER_CJK_KANA
+        or len("".join(ch.paragraphs).strip()) >= 40
+    ]
     if not kept:
         # Keep non-empty chapters if entire file is a very short sample/poem
         kept = [ch for ch in chapters if any(p.strip() for p in ch.paragraphs)]
@@ -883,6 +914,8 @@ def extract_book(
 
     if lang_override == "ja":
         language, script = "ja", "ja"
+    elif lang_override == "de":
+        language, script = "de", "de"
     elif lang_override == "zh-Hans":
         language, script = "zh", "zh-Hans"
     elif lang_override == "zh-Hant":

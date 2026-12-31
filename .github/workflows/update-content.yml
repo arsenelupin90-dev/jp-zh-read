@@ -54,16 +54,36 @@ jobs:
 
       - name: Commit and push updated docs/feed and vocab backlog
         run: |
+          set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf /tmp/new_news_packs && mkdir -p /tmp/new_news_packs
+          cp docs/feed/packs/pack_2*.json.gz /tmp/new_news_packs/ 2>/dev/null || true
           git add docs/feed
           if [ -f pipeline/config/vocab_backlog.json ]; then
             git add pipeline/config/vocab_backlog.json
           fi
           if git diff --cached --quiet; then
             echo "No content changes to commit."
-          else
-            git commit -m "chore(feed): update daily news content pack ($(date -u +%Y-%m-%d))"
-            git pull --rebase --autostash origin HEAD
+            exit 0
+          fi
+          COMMIT_MSG="chore(feed): update daily news content pack ($(date -u +%Y-%m-%d))"
+          git commit -m "${COMMIT_MSG}"
+          if git pull --rebase --autostash origin HEAD; then
             git push
+          else
+            echo "Rebase conflict detected (likely concurrent vocab update); rebuilding manifest cleanly on top of origin..."
+            git rebase --abort || true
+            git fetch origin
+            TARGET_BRANCH="${GITHUB_REF_NAME:-main}"
+            git reset --hard "origin/${TARGET_BRANCH}"
+            cp /tmp/new_news_packs/pack_2*.json.gz docs/feed/packs/ 2>/dev/null || true
+            python -c "from pathlib import Path; from pipeline.src.packager import rebuild_manifest_from_packs; rebuild_manifest_from_packs(Path('docs/feed'))"
+            git add docs/feed
+            if git diff --cached --quiet; then
+              echo "No content changes after manifest rebuild."
+            else
+              git commit -m "${COMMIT_MSG}"
+              git push
+            fi
           fi

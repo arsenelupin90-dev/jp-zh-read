@@ -132,6 +132,183 @@ ZH_GRAMMAR_PATTERNS: List[Tuple[str, re.Pattern[str], str, str]] = [
     ("已经…了", re.compile(r"已经.+?了"), "Đã... rồi (hành động hoặc trạng thái đã thành sự thật).", "HSK2"),
 ]
 
+# Curated offline German CEFR (A1-B2) grammar patterns (>= 25 patterns)
+DE_GRAMMAR_RULES: List[Tuple[str, re.Pattern[str], str, str]] = [
+    (
+        "um ... zu + Infinitiv",
+        re.compile(r"\bum\b.+?\bzu\s+[a-zäöüß]+(?:en|n)\b", re.IGNORECASE),
+        "Mệnh đề chỉ mục đích: 'để làm gì' (in order to + verb).",
+        "B1",
+    ),
+    (
+        "ohne ... zu + Infinitiv",
+        re.compile(r"\bohne\b.+?\bzu\s+[a-zäöüß]+(?:en|n)\b", re.IGNORECASE),
+        "Chỉ cách thức phủ định: 'mà không làm gì' (without doing something).",
+        "B1",
+    ),
+    (
+        "statt / anstatt ... zu",
+        re.compile(r"\b(?:an)?statt\b.+?\bzu\s+[a-zäöüß]+(?:en|n)\b", re.IGNORECASE),
+        "Thay vì làm gì (instead of doing something).",
+        "B2",
+    ),
+    (
+        "zu + Infinitiv",
+        re.compile(r"\bzu\s+[a-zäöüß]+(?:en|n)\b", re.IGNORECASE),
+        "Cấu trúc động từ nguyên mẫu có 'zu' (to + infinitive).",
+        "A2",
+    ),
+    (
+        "weil + Nebensatz",
+        re.compile(r"\bweil\b", re.IGNORECASE),
+        "Mệnh đề phụ chỉ nguyên nhân ('bởi vì'), động từ chia đứng cuối mệnh đề (because).",
+        "A2",
+    ),
+    (
+        "dass + Nebensatz",
+        re.compile(r"\bdass\b", re.IGNORECASE),
+        "Mệnh đề phụ danh từ ('rằng'), động từ chia đứng cuối mệnh đề (that-clause).",
+        "A2",
+    ),
+    (
+        "wenn + Nebensatz",
+        re.compile(r"\bwenn\b", re.IGNORECASE),
+        "Mệnh đề điều kiện hoặc thời gian ('nếu / khi'), động từ chia đứng cuối (if / when).",
+        "A2",
+    ),
+    (
+        "obwohl + Nebensatz",
+        re.compile(r"\bobwohl\b", re.IGNORECASE),
+        "Mệnh đề phụ nhượng bộ ('mặc dù'), động từ chia đứng cuối (although).",
+        "B1",
+    ),
+    (
+        "als + Nebensatz",
+        re.compile(r"\bals\b\s+(?:ich|du|er|sie|es|wir|ihr|man|der|die|das|ein|eine)\b", re.IGNORECASE),
+        "Mệnh đề thời gian chỉ một sự việc đã xảy ra một lần trong quá khứ ('khi') (when, past).",
+        "A2",
+    ),
+    (
+        "ob + Nebensatz",
+        re.compile(r"\bob\b\s+(?:ich|du|er|sie|es|wir|ihr|man|der|die|das|ein|eine)\b", re.IGNORECASE),
+        "Mệnh đề hỏi gián tiếp: 'liệu... có... không' (whether / if).",
+        "B1",
+    ),
+    (
+        "damit + Nebensatz",
+        re.compile(r"\bdamit\b", re.IGNORECASE),
+        "Mệnh đề chỉ mục đích khác chủ ngữ: 'để cho' (so that).",
+        "B1",
+    ),
+    (
+        "Perfekt (haben/sein + Partizip II)",
+        re.compile(r"\b(?:habe|hast|hat|haben|habt|bin|bist|ist|sind|seid)\b.+?\bge[a-zäöüß]+(?:t|en)\b", re.IGNORECASE),
+        "Thì quá khứ hoàn thành giao tiếp (Perfekt): haben/sein + phân từ II (present perfect).",
+        "A1",
+    ),
+    (
+        "Modalverb (können/müssen/wollen/...)",
+        re.compile(
+            r"\b(?:kann|kannst|können|könnt|konnte|konnten|muss|musst|müssen|müsst|musste|mussten|"
+            r"will|willst|wollen|wollt|wollte|wollten|darf|darfst|dürfen|dürft|durfte|durften|"
+            r"soll|sollst|sollen|sollt|sollte|sollten|mag|magst|mögen|mögt|möchte|möchtest|möchten)\b",
+            re.IGNORECASE,
+        ),
+        "Động từ khuyết thiếu (có thể / phải / muốn / được phép / nên), động từ chính nguyên mẫu đứng cuối câu (modal verb).",
+        "A1",
+    ),
+    (
+        "werden (Futur I / Passiv)",
+        re.compile(r"\b(?:werde|wirst|wird|werden|werdet|wurde|wurdest|wurden|wurdet)\b", re.IGNORECASE),
+        "Cấu trúc với 'werden': chỉ tương lai (werden + Infinitiv), bị động (werden + Partizip II), hoặc 'trở thành' (future / passive / become).",
+        "A2",
+    ),
+    (
+        "nicht (phủ định động từ/tính từ)",
+        re.compile(r"\bnicht\b", re.IGNORECASE),
+        "Trợ từ phủ định động từ, tính từ hoặc cả câu ('không') (negation).",
+        "A1",
+    ),
+    (
+        "kein / keine (phủ định danh từ)",
+        re.compile(r"\bkein(?:e|en|em|er|es)?\b", re.IGNORECASE),
+        "Mạo từ phủ định danh từ không xác định ('không có') (no / not a).",
+        "A1",
+    ),
+    (
+        "es gibt (có / tồn tại)",
+        re.compile(r"\bes\s+gibt\b|\bgibt\s+es\b|\bes\s+gab\b", re.IGNORECASE),
+        "Cấu trúc chỉ sự tồn tại: 'có...' + Akkusativ (there is / there are).",
+        "A1",
+    ),
+    (
+        "am + Superlativ",
+        re.compile(r"\bam\s+[a-zäöüß]+(?:sten|esten)\b", re.IGNORECASE),
+        "Dạng so sánh nhất làm vị ngữ hoặc trạng từ: 'nhất' (superlative).",
+        "A2",
+    ),
+    (
+        "seit + Dativ (từ khi / đã được)",
+        re.compile(r"\bseit\b", re.IGNORECASE),
+        "Chỉ khoảng thời gian hoặc mốc bắt đầu kéo dài đến hiện tại ('kể từ / đã được') (since / for).",
+        "A2",
+    ),
+    (
+        "trotz + Genitiv/Dativ",
+        re.compile(r"\btrotz\b", re.IGNORECASE),
+        "Giới từ chỉ sự tương phản: 'mặc dù / bất chấp' (despite / in spite of).",
+        "B1",
+    ),
+    (
+        "wegen + Genitiv/Dativ",
+        re.compile(r"\bwegen\b", re.IGNORECASE),
+        "Giới từ chỉ nguyên nhân: 'vì / do' (because of).",
+        "B1",
+    ),
+    (
+        "während (trong khi / trong suốt)",
+        re.compile(r"\bwährend\b", re.IGNORECASE),
+        "Trong suốt (giới từ) hoặc trong khi (liên từ phụ) (during / while).",
+        "B1",
+    ),
+    (
+        "sich + Verb (phản thân)",
+        re.compile(r"\bsich\b", re.IGNORECASE),
+        "Đại từ phản thân đi kèm động từ phản thân (reflexive pronoun).",
+        "A2",
+    ),
+    (
+        "Komparativ mit als",
+        re.compile(r"\b[a-zäöüß]+er\s+als\b|\bmehr\s+als\b|\bbesser\s+als\b", re.IGNORECASE),
+        "Cấu trúc so sánh hơn dùng 'als' ('hơn...') (comparative with than).",
+        "A2",
+    ),
+    (
+        "sowohl ... als auch",
+        re.compile(r"\bsowohl\b.+?\bals\s+auch\b", re.IGNORECASE),
+        "Cặp liên từ song song: 'cả A lẫn B' (both ... and).",
+        "B1",
+    ),
+    (
+        "entweder ... oder",
+        re.compile(r"\bentweder\b.+?\boder\b", re.IGNORECASE),
+        "Cặp liên từ lựa chọn: 'hoặc A hoặc B' (either ... or).",
+        "B1",
+    ),
+    (
+        "trennbares Verb (tiền tố tách)",
+        re.compile(r"\s+(?:ab|an|auf|aus|ein|mit|nach|vor|weg|zu|zurück)[.!?\"'”’»)]*$"),
+        "Gợi ý động từ tách (trennbares Verb): tiền tố tách đứng cuối câu khẳng định (separable prefix hint).",
+        "A2",
+    ),
+    (
+        "Konjunktiv II (würde / hätte / wäre / könnte)",
+        re.compile(r"\b(?:würde|würden|hätte|hätten|wäre|wären|könnte|könnten|müsste|müssten|sollte|sollten)\b", re.IGNORECASE),
+        "Thể giả định lịch sự hoặc điều kiện không có thật (polite request / conditional).",
+        "B1",
+    ),
+]
+
 _CC_T2S = None
 _CC_T2S_LOADED = False
 
@@ -163,6 +340,9 @@ def _build_reading_full(sentence_text: str, tokens: List[Dict[str, Any]], langua
             else:
                 parts.append(tok.get("r") or tok.get("s", ""))
         return "".join(parts)
+
+    if language == "de":
+        return sentence_text.strip()
 
     # Chinese: space-separated pinyin syllables without stray spaces before closing punct
     out: List[str] = []
@@ -389,8 +569,30 @@ def _segment_zh_clauses(sentence_text: str) -> List[Dict[str, str]]:
     return _finalize_numbered_roles(clauses)
 
 
+def _segment_de_clauses(sentence_text: str) -> List[Dict[str, str]]:
+    text = (sentence_text or "").strip()
+    if not text:
+        return []
+    parts = [p.strip() for p in re.split(r"(?<=,)\s+|(?<=;)\s+", text) if p.strip()]
+    if not parts:
+        parts = [text]
+    clauses: List[Dict[str, str]] = []
+    for idx, seg in enumerate(parts):
+        low = seg.lower().lstrip("„\"'(")
+        if low.startswith(("weil ", "dass ", "wenn ", "obwohl ", "damit ", "ob ", "als ", "während ")):
+            role = "Mệnh đề phụ"
+        elif low.startswith(("aber ", "und ", "oder ", "denn ", "sondern ", "deshalb ", "trotzdem ")):
+            role = "Mệnh đề nối"
+        elif idx == len(parts) - 1:
+            role = "Mệnh đề chính"
+        else:
+            role = "Cụm / Mệnh đề"
+        clauses.append({"text": seg, "role": role, "meaning_vi": ""})
+    return _finalize_numbered_roles(clauses)
+
+
 def detect_grammar_points(sentence_text: str, language: str, script: str = "ja") -> List[Dict[str, Any]]:
-    """Detect JLPT (JA) or HSK 3.0 (ZH) grammar patterns using curated offline rules."""
+    """Detect JLPT (JA), HSK 3.0 (ZH), or CEFR (DE) grammar patterns using curated offline rules."""
     text = (sentence_text or "").strip()
     if not text:
         return []
@@ -401,6 +603,21 @@ def detect_grammar_points(sentence_text: str, language: str, script: str = "ja")
     if language == "ja":
         for label, rx, explanation, level in JA_GRAMMAR_PATTERNS:
             if label in seen:
+                continue
+            if rx.search(text):
+                seen.add(label)
+                found.append({
+                    "pattern": label,
+                    "explanation": explanation,
+                    "level": level,
+                })
+    elif language == "de":
+        for label, rx, explanation, level in DE_GRAMMAR_RULES:
+            if label in seen:
+                continue
+            if label == "zu + Infinitiv" and any(
+                prev in seen for prev in ("um ... zu + Infinitiv", "ohne ... zu + Infinitiv", "statt / anstatt ... zu")
+            ):
                 continue
             if rx.search(text):
                 seen.add(label)
@@ -440,6 +657,8 @@ def analyze_sentence_offline(
     reading_full = _build_reading_full(sentence_text, tokens, language=language)
     if language == "ja":
         clauses = _segment_ja_clauses(sentence_text, tokens)
+    elif language == "de":
+        clauses = _segment_de_clauses(sentence_text)
     else:
         clauses = _segment_zh_clauses(sentence_text)
 
@@ -447,7 +666,12 @@ def analyze_sentence_offline(
         unique_texts = list({c["text"].strip("、，；：。！？,;:!? ") for c in clauses if c["text"].strip("、，；：。！？,;:!? ")})
         if unique_texts:
             try:
-                src_lang = "ja" if language == "ja" else (script if script in ("zh-Hans", "zh-Hant") else "zh-Hans")
+                if language == "ja":
+                    src_lang = "ja"
+                elif language == "de":
+                    src_lang = "de"
+                else:
+                    src_lang = script if script in ("zh-Hans", "zh-Hant") else "zh-Hans"
                 tr_map = translator.translate_batch(unique_texts, src_lang=src_lang)
                 for c in clauses:
                     key = c["text"].strip("、，；：。！？,;:!? ")

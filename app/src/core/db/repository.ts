@@ -1,4 +1,5 @@
 import {
+  AiExtractedVocab,
   AppSettings,
   Article,
   ArticleFilter,
@@ -12,6 +13,7 @@ import {
   Deck,
   DeckConfig,
   DeckWithStats,
+  GeminiApiKeyEntry,
   Language,
   LevelSummary,
   Paragraph,
@@ -29,6 +31,7 @@ import {
   UpdateCardContentInput,
   VocabEntry,
   VocabFilter,
+  VocabLevel,
   VocabWithStatus,
   WordStatus,
 } from '../types';
@@ -51,6 +54,49 @@ import {
 const VOCAB_DIGIT_RE = /[0-9０-９]/;
 const VOCAB_CJK_KANA_RE =
   /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
+const VOCAB_GERMAN_LATIN_RE = /[A-Za-zÄÖÜäöüß]/;
+const SEEDED_DE_DECK_FLAG = 'seeded_de_deck_v1';
+
+function normalizeGeminiApiKeyEntries(raw: unknown): GeminiApiKeyEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GeminiApiKeyEntry[] = [];
+  const seenKeys = new Set<string>();
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const key = typeof obj.key === 'string' ? obj.key.trim() : '';
+    if (!key || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    const id =
+      typeof obj.id === 'string' && obj.id.trim()
+        ? obj.id.trim()
+        : `key_${out.length + 1}_${key.slice(-4)}`;
+    const label =
+      typeof obj.label === 'string' && obj.label.trim()
+        ? obj.label.trim()
+        : `Key ${out.length + 1}`;
+    out.push({ id, label, key });
+  }
+  return out;
+}
+
+function mergeUniqueStrings(existing: string[], incoming: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const list of [existing, incoming]) {
+    for (const raw of list) {
+      if (typeof raw !== 'string') continue;
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -280,35 +326,81 @@ export class AppRepository {
     const existing = await this.db.getFirstAsync<{ cnt: number }>(
       'SELECT COUNT(*) AS cnt FROM decks'
     );
-    if ((existing?.cnt ?? 0) > 0) return;
-
+    const hasAnyDecks = (existing?.cnt ?? 0) > 0;
     const now = Date.now();
-    await this.db.runAsync(
-      `INSERT OR IGNORE INTO decks (id, name, description, language, config_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        DEFAULT_DECK_IDS.JAPANESE,
-        'Tiếng Nhật',
-        'Từ vựng báo Nhật (JLPT N5–N1, Furigana & Hán-Việt)',
-        'ja',
-        JSON.stringify(DEFAULT_DECK_CONFIG),
-        now,
-        now,
-      ]
+
+    if (!hasAnyDecks) {
+      await this.db.runAsync(
+        `INSERT OR IGNORE INTO decks (id, name, description, language, config_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          DEFAULT_DECK_IDS.JAPANESE,
+          'Tiếng Nhật',
+          'Từ vựng báo Nhật (JLPT N5–N1, Furigana & Hán-Việt)',
+          'ja',
+          JSON.stringify(DEFAULT_DECK_CONFIG),
+          now,
+          now,
+        ]
+      );
+      await this.db.runAsync(
+        `INSERT OR IGNORE INTO decks (id, name, description, language, config_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          DEFAULT_DECK_IDS.CHINESE,
+          'Tiếng Trung',
+          'Từ vựng báo Trung Giản & Phồn thể (HSK 3.0, Pinyin & Hán-Việt)',
+          'zh',
+          JSON.stringify(DEFAULT_DECK_CONFIG),
+          now + 1,
+          now + 1,
+        ]
+      );
+      await this.db.runAsync(
+        `INSERT OR IGNORE INTO decks (id, name, description, language, config_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          DEFAULT_DECK_IDS.GERMAN,
+          'Tiếng Đức',
+          'Từ vựng báo & sách Tiếng Đức (CEFR A1–C2)',
+          'de',
+          JSON.stringify(DEFAULT_DECK_CONFIG),
+          now + 2,
+          now + 2,
+        ]
+      );
+      await this.db.runAsync(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        [SEEDED_DE_DECK_FLAG, 'true']
+      );
+      return;
+    }
+
+    const seededDeFlag = await this.db.getFirstAsync<{ value: string }>(
+      'SELECT value FROM settings WHERE key = ?',
+      [SEEDED_DE_DECK_FLAG]
     );
-    await this.db.runAsync(
-      `INSERT OR IGNORE INTO decks (id, name, description, language, config_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        DEFAULT_DECK_IDS.CHINESE,
-        'Tiếng Trung',
-        'Từ vựng báo Trung Giản & Phồn thể (HSK 3.0, Pinyin & Hán-Việt)',
-        'zh',
-        JSON.stringify(DEFAULT_DECK_CONFIG),
-        now + 1,
-        now + 1,
-      ]
-    );
+    if (!seededDeFlag) {
+      await this.db.runAsync(
+        `INSERT OR IGNORE INTO decks (id, name, description, language, config_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          DEFAULT_DECK_IDS.GERMAN,
+          'Tiếng Đức',
+          'Từ vựng báo & sách Tiếng Đức (CEFR A1–C2)',
+          'de',
+          JSON.stringify(DEFAULT_DECK_CONFIG),
+          now,
+          now,
+        ]
+      );
+      await this.db.runAsync(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        [SEEDED_DE_DECK_FLAG, 'true']
+      );
+    }
   }
 
   private async seedStarterFlashcards(pack: ContentPack): Promise<void> {
@@ -829,6 +921,30 @@ export class AppRepository {
     };
   }
 
+  async getAnalyzedSentenceKeys(keys: string[]): Promise<Set<string>> {
+    const unique = Array.from(
+      new Set(keys.filter((k) => typeof k === 'string' && k.length > 0))
+    );
+    const found = new Set<string>();
+    if (unique.length === 0) return found;
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+      const chunk = unique.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await this.db.getAllAsync<{ sentence_key: string }>(
+        `SELECT sentence_key FROM sentence_analyses WHERE source = 'ai' AND sentence_key IN (${placeholders})`,
+        chunk
+      );
+      for (const row of rows) {
+        if (row.sentence_key) {
+          found.add(String(row.sentence_key));
+        }
+      }
+    }
+    return found;
+  }
+
   async saveSentenceAnalysis(
     sentenceKey: string,
     sentenceText: string,
@@ -946,12 +1062,97 @@ export class AppRepository {
     );
     return rows
       .map((r) => this.rowToVocabWithStatus(r))
-      .filter(
-        (entry) =>
-          !VOCAB_DIGIT_RE.test(entry.lemma) &&
-          VOCAB_CJK_KANA_RE.test(entry.lemma)
-      )
+      .filter((entry) => {
+        if (VOCAB_DIGIT_RE.test(entry.lemma)) return false;
+        if (entry.language === 'de') {
+          return VOCAB_GERMAN_LATIN_RE.test(entry.lemma);
+        }
+        return VOCAB_CJK_KANA_RE.test(entry.lemma);
+      })
       .slice(offset, offset + limit);
+  }
+
+  async upsertAiVocabItems(
+    language: Language,
+    items: AiExtractedVocab[]
+  ): Promise<Record<string, VocabEntry>> {
+    const result: Record<string, VocabEntry> = {};
+    if (!Array.isArray(items) || items.length === 0) return result;
+
+    const validItems: Array<{ id: string; item: AiExtractedVocab; lemma: string }> = [];
+    const seenIds = new Set<string>();
+    for (const raw of items) {
+      if (!raw || typeof raw.lemma !== 'string') continue;
+      const lemma = raw.lemma.trim();
+      if (!lemma) continue;
+      const id = `${language}:${lemma}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      validItems.push({ id, item: raw, lemma });
+    }
+    if (validItems.length === 0) return result;
+
+    const existingMap = await this.getVocabByIds(validItems.map((v) => v.id));
+
+    await this.db.withTransactionAsync(async () => {
+      for (const { id, item, lemma } of validItems) {
+        const prev = existingMap[id];
+        const incomingReading = (item.reading ?? '').trim();
+        const incomingHanViet = (item.han_viet ?? '').trim();
+        const incomingPos = (item.pos ?? '').trim();
+        const incomingLevel: VocabLevel = item.level ?? null;
+        const incomingVi = Array.isArray(item.meanings_vi) ? item.meanings_vi : [];
+        const incomingEn = Array.isArray(item.meanings_en) ? item.meanings_en : [];
+
+        const merged: VocabEntry = {
+          lemma: prev?.lemma || lemma,
+          language,
+          reading: prev?.reading?.trim() ? prev.reading : incomingReading,
+          simplified:
+            prev?.simplified ?? (language === 'zh' ? lemma : null),
+          traditional: prev?.traditional ?? null,
+          han_viet: prev?.han_viet?.trim() ? prev.han_viet : incomingHanViet,
+          level: prev?.level ?? incomingLevel,
+          pos: prev?.pos?.trim() ? prev.pos : incomingPos,
+          meanings_vi: mergeUniqueStrings(prev?.meanings_vi ?? [], incomingVi),
+          meanings_en: mergeUniqueStrings(prev?.meanings_en ?? [], incomingEn),
+        };
+
+        await this.db.runAsync(
+          `INSERT INTO vocab (
+            id, lemma, language, reading, simplified, traditional,
+            han_viet, level, pos, meanings_vi_json, meanings_en_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            reading = excluded.reading,
+            simplified = excluded.simplified,
+            traditional = excluded.traditional,
+            han_viet = excluded.han_viet,
+            level = excluded.level,
+            pos = excluded.pos,
+            meanings_vi_json = excluded.meanings_vi_json,
+            meanings_en_json = excluded.meanings_en_json`,
+          [
+            id,
+            merged.lemma,
+            merged.language,
+            merged.reading,
+            merged.simplified,
+            merged.traditional,
+            merged.han_viet,
+            merged.level,
+            merged.pos,
+            JSON.stringify(merged.meanings_vi),
+            JSON.stringify(merged.meanings_en),
+          ]
+        );
+
+        result[id] = merged;
+        existingMap[id] = merged;
+      }
+    });
+
+    return result;
   }
 
   private rowToVocabWithStatus(row: Record<string, unknown>): VocabWithStatus {
@@ -1200,7 +1401,13 @@ export class AppRepository {
       deckId,
       vocabId,
       language: vocab.language,
-      script: context?.script ?? (vocab.language === 'ja' ? 'ja' : 'zh-Hans'),
+      script:
+        context?.script ??
+        (vocab.language === 'ja'
+          ? 'ja'
+          : vocab.language === 'de'
+            ? 'de'
+            : 'zh-Hans'),
       frontWord: context?.frontWord ?? vocab.lemma,
       simplified: vocab.simplified,
       traditional: vocab.traditional,
@@ -1475,7 +1682,21 @@ export class AppRepository {
           ? map.darkMode === 'true'
           : DEFAULT_SETTINGS.darkMode,
       lastSyncAt: map.lastSyncAt ? map.lastSyncAt : null,
-      geminiApiKey: map.geminiApiKey ?? DEFAULT_SETTINGS.geminiApiKey,
+      ...(() => {
+        const legacyKey = (map.geminiApiKey ?? DEFAULT_SETTINGS.geminiApiKey).trim();
+        const parsedKeys = normalizeGeminiApiKeyEntries(
+          safeJsonParse<unknown>(map.geminiApiKeys, [])
+        );
+        const geminiApiKeys =
+          parsedKeys.length > 0
+            ? parsedKeys
+            : legacyKey
+              ? [{ id: 'legacy_1', label: 'Key 1', key: legacyKey }]
+              : [];
+        const geminiApiKey =
+          parsedKeys.length > 0 ? parsedKeys[0].key : legacyKey;
+        return { geminiApiKey, geminiApiKeys };
+      })(),
       geminiModel: (() => {
         const raw = map.geminiModel ? map.geminiModel.trim() : '';
         if (!raw || raw === 'gemini-2.5-flash' || raw === 'gemini-2.0-flash') {
@@ -1499,6 +1720,10 @@ export class AppRepository {
         map.defaultDeckIdZh && map.defaultDeckIdZh.trim().length > 0
           ? map.defaultDeckIdZh.trim()
           : DEFAULT_SETTINGS.defaultDeckIdZh,
+      defaultDeckIdDe:
+        map.defaultDeckIdDe && map.defaultDeckIdDe.trim().length > 0
+          ? map.defaultDeckIdDe.trim()
+          : DEFAULT_SETTINGS.defaultDeckIdDe,
       studySwipeConfig: {
         ...DEFAULT_STUDY_SWIPE_CONFIG,
         ...safeJsonParse<Partial<StudySwipeConfig>>(map.studySwipeConfig, {}),
@@ -1552,8 +1777,31 @@ export class AppRepository {
   }
 
   async updateSettings(partial: Partial<AppSettings>): Promise<AppSettings> {
+    const toWrite: Record<string, unknown> = { ...partial };
+
+    if (partial.geminiApiKeys !== undefined) {
+      const normalizedKeys = normalizeGeminiApiKeyEntries(partial.geminiApiKeys);
+      toWrite.geminiApiKeys = normalizedKeys;
+      toWrite.geminiApiKey = normalizedKeys[0]?.key ?? '';
+    } else if (partial.geminiApiKey !== undefined) {
+      const trimmedLegacy = partial.geminiApiKey.trim();
+      toWrite.geminiApiKey = trimmedLegacy;
+      const existingRow = await this.db.getFirstAsync<{ value: string }>(
+        'SELECT value FROM settings WHERE key = ?',
+        ['geminiApiKeys']
+      );
+      const existingKeys = normalizeGeminiApiKeyEntries(
+        safeJsonParse<unknown>(existingRow?.value, [])
+      );
+      if (existingKeys.length === 0 && trimmedLegacy) {
+        toWrite.geminiApiKeys = [
+          { id: 'legacy_1', label: 'Key 1', key: trimmedLegacy },
+        ];
+      }
+    }
+
     await this.db.withTransactionAsync(async () => {
-      for (const [key, value] of Object.entries(partial)) {
+      for (const [key, value] of Object.entries(toWrite)) {
         if (value === undefined) continue;
         const serialized =
           value === null

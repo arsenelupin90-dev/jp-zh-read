@@ -85,7 +85,18 @@ export {
   makeSentenceAnalysisKey,
   buildOfflineSentenceAnalysis,
   analyzeSentenceWithGemini,
+  isGeminiQuotaError,
+  resolveGeminiKeyList,
+  analyzeSentenceWithKeyRotation,
+  analyzeArticleBatchWithAi,
   type GeminiAnalyzeParams,
+  type GeminiKeyRotationParams,
+  type GeminiKeyRotationResult,
+  type BatchAiSentenceInput,
+  type BatchAiStatus,
+  type BatchAiProgress,
+  type BatchAiRepository,
+  type BatchAiAnalyzeParams,
 } from './analysis/sentenceAnalysisService';
 export { buildTitleSentence } from './analysis/titleTokenizer';
 export {

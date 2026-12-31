@@ -2,15 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Modal,
-  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import type { Article, ScriptType } from '../../src/core';
@@ -18,6 +15,11 @@ import { useApp } from '../../src/ui/context/AppContext';
 import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { LevelDistributionBar } from '../../src/ui/components/LevelDistributionBar';
+import {
+  PickerModal,
+  PickerOption,
+  PickerTrigger,
+} from '../../src/ui/components/PickerModal';
 import {
   formatPublishedDate,
   getScriptLabel,
@@ -31,17 +33,12 @@ type ScriptFilter = 'all' | ScriptType;
 type ReadStatusFilter = 'all' | 'unread' | 'read';
 type PickerKind = 'script' | 'source' | 'date' | null;
 
-interface PickerOption {
-  key: string;
-  label: string;
-  subtitle?: string;
-}
-
 const SCRIPT_FILTERS: Array<{ key: ScriptFilter; label: string }> = [
   { key: 'all', label: 'Tất cả' },
   { key: 'ja', label: 'Tiếng Nhật' },
   { key: 'zh-Hans', label: 'Trung Giản thể' },
   { key: 'zh-Hant', label: 'Trung Phồn thể' },
+  { key: 'de', label: 'Tiếng Đức' },
 ];
 
 const READ_STATUS_FILTERS: Array<{ key: ReadStatusFilter; label: string }> = [
@@ -58,7 +55,6 @@ function formatFullDateLabel(isoDate: string): string {
 
 export default function ArticlesScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const {
     repo,
     theme,
@@ -114,6 +110,8 @@ export default function ArticlesScreen() {
     if (found.id === 'asahi') return 'Asahi';
     if (found.id === 'jiji') return 'Jiji';
     if (found.id === 'sankei') return 'Sankei';
+    if (found.id === 'nachrichtenleicht') return 'Nachrichtenleicht';
+    if (found.id === 'ndr_leicht') return 'NDR Leicht';
     return found.name;
   }, [sourceFilter]);
 
@@ -131,7 +129,7 @@ export default function ArticlesScreen() {
       return {
         title: 'Chọn ngôn ngữ',
         selectedKey: scriptFilter,
-        options: SCRIPT_FILTERS.map((f) => ({ key: f.key, label: f.label })),
+        options: SCRIPT_FILTERS.map((f) => ({ value: f.key, label: f.label })),
       };
     }
     if (activePicker === 'source') {
@@ -139,11 +137,11 @@ export default function ArticlesScreen() {
         title: 'Chọn nguồn báo',
         selectedKey: sourceFilter,
         options: [
-          { key: 'all', label: 'Mọi nguồn' },
+          { value: 'all', label: 'Mọi nguồn' },
           ...visibleSources.map((src) => ({
-            key: src.id,
+            value: src.id,
             label: src.label,
-            subtitle: getScriptLabel(src.script),
+            description: getScriptLabel(src.script),
           })),
         ],
       };
@@ -153,9 +151,9 @@ export default function ArticlesScreen() {
         title: 'Chọn ngày xuất bản',
         selectedKey: dateFilter,
         options: [
-          { key: 'all', label: 'Mọi ngày' },
+          { value: 'all', label: 'Mọi ngày' },
           ...availableDates.map((d) => ({
-            key: d,
+            value: d,
             label: formatFullDateLabel(d),
           })),
         ],
@@ -412,113 +410,24 @@ export default function ArticlesScreen() {
 
         {/* Row 1: 3 compact dropdown triggers */}
         <View style={styles.dropdownRow}>
-          <TouchableOpacity
-            activeOpacity={0.78}
+          <PickerTrigger
+            label={scriptTriggerLabel}
+            active={scriptFilter !== 'all'}
+            theme={theme}
             onPress={() => setActivePicker('script')}
-            style={[
-              styles.dropdownTrigger,
-              {
-                backgroundColor:
-                  scriptFilter !== 'all'
-                    ? theme.primaryMuted
-                    : theme.surfaceAlt,
-                borderColor:
-                  scriptFilter !== 'all' ? theme.primary : theme.borderSubtle,
-              },
-            ]}
-          >
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.dropdownTriggerText,
-                {
-                  color:
-                    scriptFilter !== 'all'
-                      ? theme.primary
-                      : theme.textSecondary,
-                },
-              ]}
-            >
-              {scriptTriggerLabel}
-            </Text>
-            <Ionicons
-              name="chevron-down"
-              size={14}
-              color={
-                scriptFilter !== 'all' ? theme.primary : theme.textMuted
-              }
-            />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.78}
+          />
+          <PickerTrigger
+            label={sourceTriggerLabel}
+            active={sourceFilter !== 'all'}
+            theme={theme}
             onPress={() => setActivePicker('source')}
-            style={[
-              styles.dropdownTrigger,
-              {
-                backgroundColor:
-                  sourceFilter !== 'all'
-                    ? theme.primaryMuted
-                    : theme.surfaceAlt,
-                borderColor:
-                  sourceFilter !== 'all' ? theme.primary : theme.borderSubtle,
-              },
-            ]}
-          >
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.dropdownTriggerText,
-                {
-                  color:
-                    sourceFilter !== 'all'
-                      ? theme.primary
-                      : theme.textSecondary,
-                },
-              ]}
-            >
-              {sourceTriggerLabel}
-            </Text>
-            <Ionicons
-              name="chevron-down"
-              size={14}
-              color={
-                sourceFilter !== 'all' ? theme.primary : theme.textMuted
-              }
-            />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.78}
+          />
+          <PickerTrigger
+            label={dateTriggerLabel}
+            active={dateFilter !== 'all'}
+            theme={theme}
             onPress={() => setActivePicker('date')}
-            style={[
-              styles.dropdownTrigger,
-              {
-                backgroundColor:
-                  dateFilter !== 'all' ? theme.primaryMuted : theme.surfaceAlt,
-                borderColor:
-                  dateFilter !== 'all' ? theme.primary : theme.borderSubtle,
-              },
-            ]}
-          >
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.dropdownTriggerText,
-                {
-                  color:
-                    dateFilter !== 'all' ? theme.primary : theme.textSecondary,
-                },
-              ]}
-            >
-              {dateTriggerLabel}
-            </Text>
-            <Ionicons
-              name="chevron-down"
-              size={14}
-              color={dateFilter !== 'all' ? theme.primary : theme.textMuted}
-            />
-          </TouchableOpacity>
+          />
         </View>
 
         {/* Row 2: 3-way read-status segmented control + conditional reset */}
@@ -657,121 +566,15 @@ export default function ArticlesScreen() {
       )}
 
       {/* Shared Picker Bottom-Sheet Modal */}
-      <Modal
+      <PickerModal
         visible={pickerMeta !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setActivePicker(null)}
-      >
-        <View style={styles.pickerOverlay}>
-          <Pressable
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: theme.backdrop },
-            ]}
-            onPress={() => setActivePicker(null)}
-          />
-          {pickerMeta ? (
-            <View
-              style={[
-                styles.pickerSheet,
-                {
-                  backgroundColor: theme.surfaceElevated,
-                  borderColor: theme.border,
-                  paddingBottom: Math.max(
-                    spacing.lg,
-                    insets.bottom + spacing.sm
-                  ),
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.pickerHandle,
-                  { backgroundColor: theme.border },
-                ]}
-              />
-              <View
-                style={[
-                  styles.pickerHeader,
-                  { borderBottomColor: theme.divider },
-                ]}
-              >
-                <Text style={[styles.pickerTitle, { color: theme.text }]}>
-                  {pickerMeta.title}
-                </Text>
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => setActivePicker(null)}
-                  hitSlop={8}
-                  accessibilityLabel="Đóng"
-                >
-                  <Ionicons
-                    name="close"
-                    size={22}
-                    color={theme.textSecondary}
-                  />
-                </TouchableOpacity>
-              </View>
-              <FlatList
-                data={pickerMeta.options}
-                keyExtractor={(opt) => opt.key}
-                style={styles.pickerList}
-                keyboardShouldPersistTaps="handled"
-                renderItem={({ item: opt }) => {
-                  const selected = opt.key === pickerMeta.selectedKey;
-                  return (
-                    <TouchableOpacity
-                      activeOpacity={0.72}
-                      onPress={() => handleSelectPickerOption(opt.key)}
-                      style={[
-                        styles.pickerOption,
-                        {
-                          backgroundColor: selected
-                            ? theme.primaryMuted
-                            : 'transparent',
-                          borderBottomColor: theme.borderSubtle,
-                        },
-                      ]}
-                    >
-                      <View style={styles.pickerOptionTextWrap}>
-                        <Text
-                          style={[
-                            styles.pickerOptionLabel,
-                            {
-                              color: selected ? theme.primary : theme.text,
-                              fontWeight: selected ? '700' : '500',
-                            },
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                        {opt.subtitle ? (
-                          <Text
-                            style={[
-                              styles.pickerOptionSubtitle,
-                              { color: theme.textMuted },
-                            ]}
-                          >
-                            {opt.subtitle}
-                          </Text>
-                        ) : null}
-                      </View>
-                      {selected ? (
-                        <Ionicons
-                          name="checkmark"
-                          size={20}
-                          color={theme.primary}
-                        />
-                      ) : null}
-                    </TouchableOpacity>
-                  );
-                }}
-              />
-            </View>
-          ) : null}
-        </View>
-      </Modal>
+        title={pickerMeta?.title ?? ''}
+        options={pickerMeta?.options ?? []}
+        selectedValue={pickerMeta?.selectedKey ?? ''}
+        theme={theme}
+        onSelect={handleSelectPickerOption}
+        onClose={() => setActivePicker(null)}
+      />
     </View>
   );
 }

@@ -3,6 +3,7 @@ import { AppSettings, StudySwipeConfig, StudyTapConfig } from '../types';
 export const DEFAULT_DECK_IDS = {
   JAPANESE: 'deck_ja_default',
   CHINESE: 'deck_zh_default',
+  GERMAN: 'deck_de_default',
 } as const;
 
 export const DEFAULT_STUDY_SWIPE_CONFIG: StudySwipeConfig = {
@@ -37,11 +38,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   darkMode: false,
   lastSyncAt: null,
   geminiApiKey: '',
+  geminiApiKeys: [],
   geminiModel: 'auto',
   bookServerUrl: '',
   readerFontSize: 20,
   defaultDeckIdJa: 'ask',
   defaultDeckIdZh: 'ask',
+  defaultDeckIdDe: 'ask',
   studySwipeConfig: { ...DEFAULT_STUDY_SWIPE_CONFIG },
   studyTapConfig: { ...DEFAULT_STUDY_TAP_CONFIG },
 };

@@ -33,6 +33,12 @@ HSK30_URLS = [
 JLPT_URLS = [
     "https://raw.githubusercontent.com/elzup/jlpt-word-list/master/out/all.csv",
 ]
+DE_DICT_URLS = [
+    "https://raw.githubusercontent.com/freedict/fd-dictionaries/master/deu-eng/deu-eng.tei",
+]
+DE_CEFR_URLS = [
+    "https://raw.githubusercontent.com/vbvss199/Language-Learning-decks/main/German/german_cefr.json",
+]
 
 _CEDICT_LINE_RE = re.compile(r"^(\S+)\s+(\S+)\s+\[([^\]]+)\]\s+/(.+)/$")
 
@@ -189,6 +195,78 @@ def _parse_jlpt_csv(data: bytes) -> Dict[str, str]:
     return levels
 
 
+def _parse_de_dict_tei(data: bytes) -> Dict[str, Dict[str, Any]]:
+    """Best-effort parser for FreeDict deu-eng TEI XML into {lemma: {pos, meanings_en}}."""
+    entries: Dict[str, Dict[str, Any]] = {}
+    root = ET.fromstring(data)
+    ns = ""
+    if root.tag.startswith("{"):
+        ns = root.tag.split("}", 1)[0] + "}"
+    for entry in root.iter(f"{ns}entry"):
+        orth_el = entry.find(f".//{ns}form/{ns}orth")
+        if orth_el is None or not orth_el.text:
+            continue
+        lemma = orth_el.text.strip()
+        if not lemma:
+            continue
+        pos_el = entry.find(f".//{ns}gramGrp/{ns}pos")
+        pos_raw = (pos_el.text or "").strip().lower() if pos_el is not None else ""
+        if pos_raw in ("n", "noun"):
+            pos = "noun"
+        elif pos_raw in ("v", "verb"):
+            pos = "verb"
+        elif pos_raw in ("adj", "adjective"):
+            pos = "adj"
+        elif pos_raw in ("adv", "adverb"):
+            pos = "adverb"
+        elif pos_raw in ("prep", "preposition"):
+            pos = "prep"
+        elif pos_raw in ("conj", "conjunction"):
+            pos = "conjunction"
+        elif pos_raw in ("pron", "pronoun"):
+            pos = "pronoun"
+        else:
+            pos = pos_raw or "other"
+        glosses: List[str] = []
+        for quote in entry.findall(f".//{ns}sense//{ns}cit[@type='trans']/{ns}quote"):
+            if quote.text:
+                g = quote.text.strip()
+                if g and g not in glosses:
+                    glosses.append(g)
+                if len(glosses) >= 4:
+                    break
+        if not glosses:
+            continue
+        if lemma not in entries:
+            entries[lemma] = {
+                "pos": pos,
+                "meanings_en": glosses,
+                "meanings_vi": [],
+            }
+    return entries
+
+
+def _parse_de_cefr_json(data: bytes) -> Dict[str, str]:
+    """Best-effort parser for CEFR German word list JSON into {lemma: 'A1'..'C2'}."""
+    raw = json.loads(data.decode("utf-8", errors="ignore"))
+    valid_cefr = {"A1", "A2", "B1", "B2", "C1", "C2"}
+    levels: Dict[str, str] = {}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            lvl = str(v).strip().upper()
+            if lvl in valid_cefr:
+                levels[str(k).strip()] = lvl
+    elif isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            word = str(item.get("word") or item.get("lemma") or item.get("german") or "").strip()
+            lvl = str(item.get("level") or item.get("cefr") or "").strip().upper()
+            if word and lvl in valid_cefr:
+                levels[word] = lvl
+    return levels
+
+
 def build_all_dictionaries(cache_dir: Optional[Path] = None) -> Dict[str, Any]:
     """Attempt to download and cache all offline dictionaries. Never raises on network failure."""
     target_dir = cache_dir or DICT_CACHE_DIR
@@ -254,6 +332,38 @@ def build_all_dictionaries(cache_dir: Optional[Path] = None) -> Dict[str, Any]:
                 logger.warning("Failed to parse JLPT CSV: %s", exc)
     if "jlpt" not in summary:
         summary["jlpt"] = {"status": "skipped", "cached": jlpt_path.exists()}
+
+    # 5. German dictionary (best-effort; graceful offline fallback)
+    de_dict_path = target_dir / "de_dict.json"
+    for url in DE_DICT_URLS:
+        raw = _download_bytes(url, timeout=30)
+        if raw:
+            try:
+                parsed = _parse_de_dict_tei(raw)
+                if parsed:
+                    de_dict_path.write_text(json.dumps(parsed, ensure_ascii=False), encoding="utf-8")
+                    summary["de_dict"] = {"status": "ok", "entries": len(parsed), "path": str(de_dict_path)}
+                    break
+            except Exception as exc:
+                logger.warning("Failed to parse German TEI dict: %s", exc)
+    if "de_dict" not in summary:
+        summary["de_dict"] = {"status": "skipped", "cached": de_dict_path.exists()}
+
+    # 6. German CEFR levels (best-effort; graceful offline fallback)
+    de_cefr_path = target_dir / "de_cefr.json"
+    for url in DE_CEFR_URLS:
+        raw = _download_bytes(url, timeout=30)
+        if raw:
+            try:
+                parsed = _parse_de_cefr_json(raw)
+                if parsed:
+                    de_cefr_path.write_text(json.dumps(parsed, ensure_ascii=False), encoding="utf-8")
+                    summary["de_cefr"] = {"status": "ok", "entries": len(parsed), "path": str(de_cefr_path)}
+                    break
+            except Exception as exc:
+                logger.warning("Failed to parse German CEFR list: %s", exc)
+    if "de_cefr" not in summary:
+        summary["de_cefr"] = {"status": "skipped", "cached": de_cefr_path.exists()}
 
     logger.info("Dictionary build summary: %s", json.dumps(summary, ensure_ascii=False))
     return summary

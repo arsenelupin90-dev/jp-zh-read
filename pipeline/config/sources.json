@@ -401,6 +401,89 @@
       ],
       "min_chars": 180,
       "min_paragraphs": 2
+    },
+    {
+      "id": "nachrichtenleicht",
+      "name": "Nachrichtenleicht",
+      "language": "de",
+      "script": "de",
+      "homepage": "https://www.nachrichtenleicht.de/",
+      "rss_urls": [],
+      "listing_urls": [
+        "https://www.nachrichtenleicht.de/",
+        "https://www.nachrichtenleicht.de/nachrichtenleicht-nachrichten-100.html"
+      ],
+      "article_url_patterns": [
+        "nachrichtenleicht\\.de/(?!benutzung|erklaerung|impressum|datenschutz|kontakt|woerterbuch|das-grundgesetz|nachrichtenleicht-)[a-z0-9-]+-100\\.html$"
+      ],
+      "content_selectors": [
+        "article",
+        "main"
+      ],
+      "title_selectors": [
+        "meta[property='og:title']",
+        "h1",
+        "span.headline-title"
+      ],
+      "remove_selectors": [
+        "div[class*='share']",
+        "div[class*='audio']",
+        "div[class*='podcast']",
+        "div[class*='related']",
+        "div[class*='teaser']",
+        "figcaption",
+        "figure",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [],
+      "min_chars": 120,
+      "min_paragraphs": 2
+    },
+    {
+      "id": "ndr_leicht",
+      "name": "NDR Leichte Sprache",
+      "language": "de",
+      "script": "de",
+      "homepage": "https://www.ndr.de/fernsehen/barrierefreie_angebote/leichte_sprache/index.html",
+      "rss_urls": [],
+      "listing_urls": [
+        "https://www.ndr.de/fernsehen/barrierefreie_angebote/leichte_sprache/Nachrichten-in-Leichter-Sprache,nachrichtenleichtesprache100.html",
+        "https://www.ndr.de/fernsehen/barrierefreie_angebote/leichte_sprache/index.html"
+      ],
+      "article_url_patterns": [
+        "ndr\\.de/fernsehen/barrierefreie_angebote/leichte_sprache/(?!index\\.html|Nachrichten-in-Leichter-Sprache,nachrichtenleichtesprache100\\.html)[A-Za-z0-9_,.-]+\\.html$"
+      ],
+      "content_selectors": [
+        "article",
+        "div.modulepadding",
+        "main"
+      ],
+      "title_selectors": [
+        "h1",
+        "meta[property='og:title']"
+      ],
+      "remove_selectors": [
+        "div[class*='share']",
+        "div[class*='social']",
+        "div[class*='audio']",
+        "div[class*='player']",
+        "div[class*='related']",
+        "div[class*='teaser']",
+        "figcaption",
+        "figure",
+        "script",
+        "style",
+        "nav",
+        "aside",
+        "footer"
+      ],
+      "paywall_markers": [],
+      "min_chars": 120,
+      "min_paragraphs": 2
     }
   ]
 }

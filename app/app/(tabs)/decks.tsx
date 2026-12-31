@@ -23,7 +23,34 @@ import {
 import { useApp } from '../../src/ui/context/AppContext';
 import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
+import {
+  PickerModal,
+  PickerOption,
+  PickerRow,
+} from '../../src/ui/components/PickerModal';
 import { radius, spacing, typography } from '../../src/ui/theme';
+
+type DeckLangChoice = 'ja' | 'zh' | 'de' | 'mixed';
+
+const DECK_LANG_OPTIONS: PickerOption<DeckLangChoice>[] = [
+  { value: 'ja', label: 'Tiếng Nhật' },
+  { value: 'zh', label: 'Tiếng Trung' },
+  { value: 'de', label: 'Tiếng Đức' },
+  { value: 'mixed', label: 'Hỗn hợp' },
+];
+
+const SRS_ALGO_OPTIONS: PickerOption<SRSAlgorithm>[] = [
+  {
+    value: 'fsrs',
+    label: 'FSRS (Khuyên dùng)',
+    description: 'Tối ưu trí nhớ hiện đại',
+  },
+  {
+    value: 'sm2',
+    label: 'SM-2 (Cổ điển)',
+    description: 'Hệ số dễ (Ease Factor) kiểu Anki cũ',
+  },
+];
 
 export default function DecksScreen() {
   const router = useRouter();
@@ -40,6 +67,9 @@ export default function DecksScreen() {
   const [newDesc, setNewDesc] = useState('');
   const [newLang, setNewLang] = useState<Language | null>('ja');
   const [newAlgo, setNewAlgo] = useState<SRSAlgorithm>('fsrs');
+  const [createPicker, setCreatePicker] = useState<'lang' | 'algo' | null>(
+    null
+  );
   const [creating, setCreating] = useState(false);
 
   const loadDecks = useCallback(async () => {
@@ -506,85 +536,23 @@ export default function DecksScreen() {
               />
             </View>
 
-            <View style={styles.field}>
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                Ngôn ngữ chính
-              </Text>
-              <View style={styles.segRow}>
-                {(
-                  [
-                    { key: 'ja', label: 'Tiếng Nhật' },
-                    { key: 'zh', label: 'Tiếng Trung' },
-                    { key: null, label: 'Hỗn hợp' },
-                  ] as Array<{ key: Language | null; label: string }>
-                ).map((opt) => {
-                  const active = newLang === opt.key;
-                  return (
-                    <TouchableOpacity
-                      key={String(opt.key)}
-                      onPress={() => setNewLang(opt.key)}
-                      style={[
-                        styles.segItem,
-                        {
-                          backgroundColor: active
-                            ? theme.primaryMuted
-                            : theme.surfaceAlt,
-                          borderColor: active
-                            ? theme.primary
-                            : theme.borderSubtle,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.segText,
-                          { color: active ? theme.primary : theme.textSecondary },
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+            <PickerRow
+              label="Ngôn ngữ chính"
+              valueLabel={
+                DECK_LANG_OPTIONS.find(
+                  (o) => o.value === (newLang ?? 'mixed')
+                )?.label ?? 'Hỗn hợp'
+              }
+              theme={theme}
+              onPress={() => setCreatePicker('lang')}
+            />
 
-            <View style={styles.field}>
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                Thuật toán mặc định
-              </Text>
-              <View style={styles.segRow}>
-                {(['fsrs', 'sm2'] as SRSAlgorithm[]).map((alg) => {
-                  const active = newAlgo === alg;
-                  return (
-                    <TouchableOpacity
-                      key={alg}
-                      onPress={() => setNewAlgo(alg)}
-                      style={[
-                        styles.segItem,
-                        {
-                          backgroundColor: active
-                            ? theme.primaryMuted
-                            : theme.surfaceAlt,
-                          borderColor: active
-                            ? theme.primary
-                            : theme.borderSubtle,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.segText,
-                          { color: active ? theme.primary : theme.textSecondary },
-                        ]}
-                      >
-                        {alg === 'fsrs' ? 'FSRS (Khuyên dùng)' : 'SM-2 (Cổ điển)'}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+            <PickerRow
+              label="Thuật toán mặc định"
+              valueLabel={newAlgo === 'fsrs' ? 'FSRS' : 'SM-2'}
+              theme={theme}
+              onPress={() => setCreatePicker('algo')}
+            />
 
             <View style={styles.modalActions}>
               <TouchableOpacity
@@ -612,6 +580,26 @@ export default function DecksScreen() {
           </View>
         </View>
       </Modal>
+
+      <PickerModal
+        visible={createPicker === 'lang'}
+        title="Ngôn ngữ chính của bộ thẻ"
+        options={DECK_LANG_OPTIONS}
+        selectedValue={newLang ?? 'mixed'}
+        theme={theme}
+        onSelect={(val) => setNewLang(val === 'mixed' ? null : val)}
+        onClose={() => setCreatePicker(null)}
+      />
+
+      <PickerModal
+        visible={createPicker === 'algo'}
+        title="Chọn thuật toán SRS mặc định"
+        options={SRS_ALGO_OPTIONS}
+        selectedValue={newAlgo}
+        theme={theme}
+        onSelect={(val) => setNewAlgo(val)}
+        onClose={() => setCreatePicker(null)}
+      />
     </View>
   );
 }

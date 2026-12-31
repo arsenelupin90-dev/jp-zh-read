@@ -12,6 +12,7 @@ const JA_KATAKANA_RE = /[\u30A0-\u30FFー]/;
 const JA_HIRAGANA_RE = /[\u3040-\u309F]/;
 const CJK_CHAR_RE = /[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/;
 const ASCII_ALNUM_RE = /[A-Za-z0-9]/;
+const DE_LETTER_RE = /[A-Za-zÄÖÜäöüß]/;
 const WHITESPACE_RE = /\s/;
 const PUNCT_OR_ASCII_ONLY_RE = /^[\s\p{P}\p{S}A-Za-z0-9]+$/u;
 
@@ -31,7 +32,7 @@ function makePunctToken(s: string): Token {
   };
 }
 
-function makeFallbackToken(s: string, lang: 'ja' | 'zh'): Token {
+function makeFallbackToken(s: string, lang: 'ja' | 'zh' | 'de'): Token {
   return {
     s,
     l: s,
@@ -95,15 +96,122 @@ export function buildTitleSentence(
       const candidates =
         article.script === 'zh-Hant'
           ? [entry.traditional, entry.lemma, entry.simplified]
-          : [entry.simplified, entry.lemma, entry.traditional];
+          : article.language === 'de'
+            ? [entry.lemma]
+            : [entry.simplified, entry.lemma, entry.traditional];
 
       for (const raw of candidates) {
         if (!raw || !raw.trim()) continue;
         if (!vocabBySurface.has(raw)) {
           vocabBySurface.set(raw, { vid, entry });
         }
+        if (article.language === 'de') {
+          const lower = raw.toLowerCase();
+          if (!vocabBySurface.has(lower)) {
+            vocabBySurface.set(lower, { vid, entry });
+          }
+        }
       }
     }
+  }
+
+  if (article.language === 'de') {
+    const surfaceToTokenLower = new Map<string, Token>();
+    for (const [surf, tok] of surfaceToToken.entries()) {
+      const lower = surf.toLowerCase();
+      if (!surfaceToTokenLower.has(lower)) {
+        surfaceToTokenLower.set(lower, tok);
+      }
+    }
+
+    const tokens: Token[] = [];
+    const totalLen = title.length;
+    let i = 0;
+
+    while (i < totalLen) {
+      const ch = title[i];
+
+      if (WHITESPACE_RE.test(ch)) {
+        let j = i + 1;
+        while (j < totalLen && WHITESPACE_RE.test(title[j])) {
+          j++;
+        }
+        tokens.push(makePunctToken(title.slice(i, j)));
+        i = j;
+        continue;
+      }
+
+      if (DE_LETTER_RE.test(ch)) {
+        let j = i + 1;
+        while (j < totalLen) {
+          const cur = title[j];
+          if (DE_LETTER_RE.test(cur)) {
+            j++;
+          } else if (
+            cur === '·' &&
+            j + 1 < totalLen &&
+            DE_LETTER_RE.test(title[j + 1])
+          ) {
+            j++;
+          } else {
+            break;
+          }
+        }
+        const word = title.slice(i, j);
+        const normalized = word.replace(/·/g, '');
+        const lower = normalized.toLowerCase();
+
+        const bodyTok =
+          surfaceToToken.get(word) ??
+          surfaceToToken.get(normalized) ??
+          surfaceToTokenLower.get(lower);
+
+        if (bodyTok) {
+          tokens.push({ ...bodyTok, s: word, p: false });
+        } else {
+          const vocabHit =
+            vocabBySurface.get(word) ??
+            vocabBySurface.get(normalized) ??
+            vocabBySurface.get(lower);
+          if (vocabHit) {
+            const { vid, entry } = vocabHit;
+            tokens.push({
+              s: word,
+              l: entry.lemma || normalized,
+              r: entry.reading || '',
+              p: false,
+              lvl: entry.level ?? null,
+              vid,
+            });
+          } else {
+            tokens.push(makeFallbackToken(word, 'de'));
+          }
+        }
+        i = j;
+        continue;
+      }
+
+      // Contiguous digits -> non-interactive token
+      if (/[0-9]/.test(ch)) {
+        let j = i + 1;
+        while (j < totalLen && /[0-9]/.test(title[j])) {
+          j++;
+        }
+        tokens.push(makePunctToken(title.slice(i, j)));
+        i = j;
+        continue;
+      }
+
+      tokens.push(makePunctToken(ch));
+      i += 1;
+    }
+
+    return {
+      index: -1,
+      text: title,
+      translation_vi: translationVi,
+      tokens,
+    };
   }
 
   const findMatchAt = (pos: number): { token: Token; length: number } | null => {

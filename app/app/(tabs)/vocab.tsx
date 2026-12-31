@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -21,6 +20,11 @@ import { useApp } from '../../src/ui/context/AppContext';
 import { Badge } from '../../src/ui/components/Badge';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import {
+  PickerModal,
+  PickerOption,
+  PickerTrigger,
+} from '../../src/ui/components/PickerModal';
+import {
   WordPopupContext,
   WordPopupModal,
 } from '../../src/ui/components/WordPopupModal';
@@ -31,8 +35,10 @@ import {
   typography,
 } from '../../src/ui/theme';
 
-const JA_LEVELS: VocabLevel[] = ['N5', 'N4', 'N3', 'N2', 'N1'];
-const ZH_LEVELS: VocabLevel[] = [
+type LevelKey = NonNullable<VocabLevel>;
+
+const JA_LEVELS: LevelKey[] = ['N5', 'N4', 'N3', 'N2', 'N1'];
+const ZH_LEVELS: LevelKey[] = [
   'HSK1',
   'HSK2',
   'HSK3',
@@ -40,6 +46,14 @@ const ZH_LEVELS: VocabLevel[] = [
   'HSK5',
   'HSK6',
   'HSK7-9',
+];
+const DE_LEVELS: LevelKey[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+
+const LANG_FILTER_OPTIONS: Array<{ value: 'all' | Language; label: string }> = [
+  { value: 'all', label: 'Mọi ngôn ngữ' },
+  { value: 'ja', label: 'Tiếng Nhật' },
+  { value: 'zh', label: 'Tiếng Trung' },
+  { value: 'de', label: 'Tiếng Đức' },
 ];
 
 export default function VocabScreen() {
@@ -53,17 +67,45 @@ export default function VocabScreen() {
 
   const [search, setSearch] = useState('');
   const [langFilter, setLangFilter] = useState<'all' | Language>('all');
-  const [levelFilter, setLevelFilter] = useState<'all' | VocabLevel>('all');
+  const [levelFilter, setLevelFilter] = useState<'all' | LevelKey>('all');
+  const [activePicker, setActivePicker] = useState<'lang' | 'level' | null>(
+    null
+  );
   const [items, setItems] = useState<VocabWithStatus[]>([]);
   const [decks, setDecks] = useState<Deck[]>([]);
   const [loading, setLoading] = useState(true);
   const [popupCtx, setPopupCtx] = useState<WordPopupContext | null>(null);
 
-  const levelOptions = useMemo<VocabLevel[]>(() => {
+  const levelOptions = useMemo<LevelKey[]>(() => {
     if (langFilter === 'ja') return JA_LEVELS;
     if (langFilter === 'zh') return ZH_LEVELS;
-    return [...JA_LEVELS, ...ZH_LEVELS];
+    if (langFilter === 'de') return DE_LEVELS;
+    return [...JA_LEVELS, ...ZH_LEVELS, ...DE_LEVELS];
   }, [langFilter]);
+
+  const levelPickerOptions = useMemo<PickerOption<'all' | LevelKey>[]>(() => {
+    return [
+      { value: 'all', label: 'Mọi cấp độ' },
+      ...levelOptions.map((lvl) => {
+        const c = getLevelBadgeColors(theme, lvl);
+        return {
+          value: lvl,
+          label: lvl,
+          color: c.bar,
+        };
+      }),
+    ];
+  }, [levelOptions, theme]);
+
+  const langTriggerLabel = useMemo(() => {
+    if (langFilter === 'all') return 'Ngôn ngữ';
+    return (
+      LANG_FILTER_OPTIONS.find((o) => o.value === langFilter)?.label ??
+      'Ngôn ngữ'
+    );
+  }, [langFilter]);
+
+  const levelTriggerLabel = levelFilter === 'all' ? 'Cấp độ' : levelFilter;
 
   const loadData = useCallback(async () => {
     if (!repo) return;
@@ -106,7 +148,19 @@ export default function VocabScreen() {
       !ZH_LEVELS.includes(levelFilter)
     ) {
       setLevelFilter('all');
+    } else if (
+      next === 'de' &&
+      levelFilter !== 'all' &&
+      !DE_LEVELS.includes(levelFilter)
+    ) {
+      setLevelFilter('all');
     }
+  };
+
+  const getScriptForLanguage = (lang: Language) => {
+    if (lang === 'ja') return 'ja' as const;
+    if (lang === 'de') return 'de' as const;
+    return 'zh-Hans' as const;
   };
 
   const handleOpenVocab = (item: VocabWithStatus) => {
@@ -114,7 +168,7 @@ export default function VocabScreen() {
       vocabId: item.id,
       vocab: item,
       language: item.language,
-      script: item.language === 'ja' ? 'ja' : 'zh-Hans',
+      script: getScriptForLanguage(item.language),
     });
   };
 
@@ -150,7 +204,7 @@ export default function VocabScreen() {
             <Text style={[styles.lemmaText, { color: theme.text }]}>
               {item.lemma}
             </Text>
-            {item.reading ? (
+            {item.reading && item.language !== 'de' ? (
               <Text
                 style={[styles.readingText, { color: theme.textSecondary }]}
               >
@@ -168,7 +222,7 @@ export default function VocabScreen() {
                 border={levelColors.border}
               />
             ) : null}
-            {item.han_viet ? (
+            {item.language !== 'de' && item.han_viet ? (
               <Text style={[styles.hanVietText, { color: theme.hanVietText }]}>
                 {item.han_viet}
               </Text>
@@ -190,7 +244,7 @@ export default function VocabScreen() {
           onPress={() =>
             void speakWord(
               item.lemma,
-              item.language === 'ja' ? 'ja' : 'zh-Hans',
+              getScriptForLanguage(item.language),
               settings.defaultTtsRate
             )
           }
@@ -239,104 +293,40 @@ export default function VocabScreen() {
           ) : null}
         </View>
 
-        {/* Language filter row */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipScroll}
-        >
-          {(
-            [
-              { key: 'all', label: 'Mọi ngôn ngữ' },
-              { key: 'ja', label: 'Tiếng Nhật' },
-              { key: 'zh', label: 'Tiếng Trung' },
-            ] as Array<{ key: 'all' | Language; label: string }>
-          ).map((f) => {
-            const active = langFilter === f.key;
-            return (
-              <TouchableOpacity
-                key={f.key}
-                onPress={() => handleSelectLang(f.key)}
-                style={[
-                  styles.chip,
-                  {
-                    backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    { color: active ? theme.primaryText : theme.textSecondary },
-                  ]}
-                >
-                  {f.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {/* JLPT / HSK 3.0 Level row */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipScroll}
-        >
-          <TouchableOpacity
-            onPress={() => setLevelFilter('all')}
-            style={[
-              styles.levelChip,
-              {
-                backgroundColor:
-                  levelFilter === 'all' ? theme.primaryMuted : 'transparent',
-                borderColor:
-                  levelFilter === 'all' ? theme.primary : theme.border,
-              },
-            ]}
-          >
-            <Text
+        {/* Popup filter triggers */}
+        <View style={styles.pickerTriggerRow}>
+          <PickerTrigger
+            label={langTriggerLabel}
+            active={langFilter !== 'all'}
+            theme={theme}
+            onPress={() => setActivePicker('lang')}
+          />
+          <PickerTrigger
+            label={levelTriggerLabel}
+            active={levelFilter !== 'all'}
+            theme={theme}
+            onPress={() => setActivePicker('level')}
+          />
+          {langFilter !== 'all' || levelFilter !== 'all' ? (
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                setLangFilter('all');
+                setLevelFilter('all');
+              }}
               style={[
-                styles.levelChipText,
+                styles.resetFilterBtn,
                 {
-                  color:
-                    levelFilter === 'all'
-                      ? theme.primary
-                      : theme.textSecondary,
+                  backgroundColor: theme.dangerBg,
+                  borderColor: theme.danger + '40',
                 },
               ]}
+              accessibilityLabel="Đặt lại bộ lọc"
             >
-              Mọi cấp độ
-            </Text>
-          </TouchableOpacity>
-          {levelOptions.map((lvl) => {
-            const active = levelFilter === lvl;
-            const colors = getLevelBadgeColors(theme, lvl);
-            return (
-              <TouchableOpacity
-                key={lvl}
-                onPress={() => setLevelFilter(lvl)}
-                style={[
-                  styles.levelChip,
-                  {
-                    backgroundColor: active ? colors.bg : 'transparent',
-                    borderColor: active ? colors.fg : theme.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.levelChipText,
-                    { color: active ? colors.fg : theme.textSecondary },
-                  ]}
-                >
-                  {lvl}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+              <Ionicons name="refresh-outline" size={14} color={theme.danger} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
 
       {/* Result Count */}
@@ -391,6 +381,27 @@ export default function VocabScreen() {
             : undefined
         }
       />
+
+      <PickerModal
+        visible={activePicker === 'lang'}
+        title="Chọn ngôn ngữ"
+        options={LANG_FILTER_OPTIONS}
+        selectedValue={langFilter}
+        theme={theme}
+        onSelect={(val) => handleSelectLang(val)}
+        onClose={() => setActivePicker(null)}
+      />
+
+      <PickerModal
+        visible={activePicker === 'level'}
+        title="Chọn cấp độ"
+        subtitle="JLPT (N5–N1), HSK 3.0 (HSK1–HSK7-9), CEFR (A1–C2)"
+        options={levelPickerOptions}
+        selectedValue={levelFilter}
+        theme={theme}
+        onSelect={(val) => setLevelFilter(val)}
+        onClose={() => setActivePicker(null)}
+      />
     </View>
   );
 }
@@ -421,30 +432,19 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     padding: 0,
   },
-  chipScroll: {
-    paddingHorizontal: spacing.lg,
-    gap: 6,
+  pickerTriggerRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
   },
-  chip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  chipText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  levelChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.sm,
+  resetFilterBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
-  },
-  levelChipText: {
-    fontSize: 12,
-    fontWeight: '600',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   countBar: {
     paddingHorizontal: spacing.lg,

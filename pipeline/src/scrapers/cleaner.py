@@ -46,6 +46,13 @@ NOISE_LINE_PATTERNS = [
     # Japanese sitewide maintenance / login suspension banners (e.g. Sankei)
     re.compile(r"メンテナンスのため、?会員のログイン機能を一時停止"),
     re.compile(r"^(?:【お知らせ】.*メンテナンス|システムメンテナンスのお知らせ)"),
+    # German Leichte Sprache / public broadcaster UI chrome lines
+    re.compile(r"^Der Link wurde in die Zwischenablage kopiert\.?$", re.IGNORECASE),
+    re.compile(r"^(?:Podcast hören|Audio anhören|Video abspielen|Beitrag anhören|Hier hören|Vorlesen lassen)", re.IGNORECASE),
+    re.compile(r"^(?:Mehr Nachrichten in Leichter Sprache|Alle Nachrichten in Leichter Sprache|Weitere Themen in Leichter Sprache|Zurück zur Übersicht|Zur Startseite)", re.IGNORECASE),
+    re.compile(r"^(?:Artikel teilen|Teilen auf|Folgen Sie uns|Wörterbuch öffnen|Erklärung zur Barrierefreiheit|Impressum|Datenschutz|Kontakt)", re.IGNORECASE),
+    re.compile(r"^(?:Alle Rechte vorbehalten|Stand:\s*\d|Aktualisiert:\s*\d)", re.IGNORECASE),
+    re.compile(r"^Nachrichtenleicht\s*(?:–|-|\|)?\s*(?:Die Nachrichten|Nachrichten in Einfacher Sprache)?$", re.IGNORECASE),
 ]
 
 # Universal paywall / truncation markers across JA & ZH news sites
@@ -118,6 +125,8 @@ def is_noise_paragraph(text: str, language: str = "zh") -> bool:
     if len(cleaned) < min_len:
         # Allow a short legitimate sentence ending with proper punctuation
         if len(cleaned) >= 5 and cleaned[-1] in "。！？!?":
+            return False
+        if language == "de" and len(cleaned) >= 6 and cleaned[-1] in ".!?":
             return False
         return True
     for pat in NOISE_LINE_PATTERNS:
@@ -250,8 +259,9 @@ def extract_clean_article(
         if cand:
             # Strip trailing site suffix like " - 朝日新聞デジタル" / "：朝日新聞" / " | 联合早报"
             cand = re.split(
-                r"\s*[|\-–—｜：:]\s*(?:朝日新聞|毎日新聞|時事通信|時事ドットコム|産経新聞|産経ニュース|澎湃新闻|南方周末|联合早报|联合报|聯合新聞網|UDN)",
+                r"\s*[|\-–—｜：:]\s*(?:朝日新聞|毎日新聞|時事通信|時事ドットコム|産経新聞|産経ニュース|澎湃新闻|南方周末|联合早报|联合报|聯合新聞網|UDN|nachrichtenleicht(?:\.de)?|NDR(?:\.de)?)",
                 cand,
+                flags=re.IGNORECASE,
             )[0].strip()
             title = cand
             break

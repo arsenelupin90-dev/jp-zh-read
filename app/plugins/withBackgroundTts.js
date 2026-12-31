@@ -91,6 +91,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -126,11 +128,19 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
   private var audioFocusRequest: AudioFocusRequest? = null
   private var mediaSession: MediaSession? = null
   private var noisyReceiverRegistered = false
+  private var audioDeviceCallback: AudioDeviceCallback? = null
 
   private var tts: TextToSpeech? = null
   private var isTtsReady = false
   private var isInitializingTts = false
   private var pendingSpeak = false
+  private var consecutiveErrors = 0
+  private var utteranceStarted = false
+  private var pausedForTransientFocus = false
+  private var startWatchdogRunnable: Runnable? = null
+  private var doneWatchdogRunnable: Runnable? = null
+  private var retrySpeakRunnable: Runnable? = null
+  private var transientResumeRunnable: Runnable? = null
 
   private var sentences: List<String> = emptyList()
   private var currentIndex: Int = 0
@@ -155,13 +165,37 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
 
   private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
     if (!isPlaybackActive && !isRunning) return@OnAudioFocusChangeListener
-    when (focusChange) {
-      AudioManager.AUDIOFOCUS_LOSS,
-      AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-        mainHandler.post {
-          if (isPlaybackActive || isRunning) {
-            stopPlaybackAndCleanup(reason = "focus_loss", isPaused = true)
+    mainHandler.post {
+      if (!isPlaybackActive && !isRunning) return@post
+      when (focusChange) {
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+          // Notification/short audio event: keep service/notification/wakelock alive and auto-resume
+          if (!pausedForTransientFocus) {
+            pausedForTransientFocus = true
+            clearWatchdogs()
+            stopNativeTtsOnly()
+            transientResumeRunnable?.let { mainHandler.removeCallbacks(it) }
+            val resumeTask = Runnable {
+              if (pausedForTransientFocus && isPlaybackActive) {
+                pausedForTransientFocus = false
+                speakCurrentSentence()
+              }
+            }
+            transientResumeRunnable = resumeTask
+            mainHandler.postDelayed(resumeTask, TRANSIENT_RESUME_TIMEOUT_MS)
           }
+        }
+        AudioManager.AUDIOFOCUS_GAIN -> {
+          if (pausedForTransientFocus && isPlaybackActive) {
+            pausedForTransientFocus = false
+            transientResumeRunnable?.let { mainHandler.removeCallbacks(it) }
+            transientResumeRunnable = null
+            speakCurrentSentence()
+          }
+        }
+        AudioManager.AUDIOFOCUS_LOSS,
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+          // Do NOT kill background reading on stray focus dips; only stop on user Stop, reader exit, or audio disconnect
         }
       }
     }
@@ -190,11 +224,15 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
 
         isPlaybackActive = true
         isRunning = true
+        consecutiveErrors = 0
+        pausedForTransientFocus = false
+        clearWatchdogs()
         ensureNotificationChannel()
         startForegroundCompat(buildNotification(currentTitle, currentSubtitle))
         acquireOrRefreshWakeLock()
         requestAudioFocus()
         registerNoisyReceiver()
+        registerAudioDeviceCallback()
         setupOrUpdateMediaSession(playing = true)
 
         emitState(reason = "play", isPlaying = true, isPaused = false)
@@ -225,11 +263,15 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
         if (autoPlay) {
           isPlaybackActive = true
           isRunning = true
+          consecutiveErrors = 0
+          pausedForTransientFocus = false
+          clearWatchdogs()
           ensureNotificationChannel()
           startForegroundCompat(buildNotification(currentTitle, currentSubtitle))
           acquireOrRefreshWakeLock()
           requestAudioFocus()
           registerNoisyReceiver()
+          registerAudioDeviceCallback()
           setupOrUpdateMediaSession(playing = true)
           emitState(reason = "progress", isPlaying = true, isPaused = false)
           ensureTtsInitializedAndSpeak()
@@ -251,6 +293,7 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
           updateNotification()
         }
         if (isPlaybackActive) {
+          clearWatchdogs()
           ensureTtsInitializedAndSpeak()
         }
       }
@@ -324,6 +367,8 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
   override fun onDestroy() {
     isPlaybackActive = false
     isRunning = false
+    pausedForTransientFocus = false
+    clearWatchdogs()
     mainHandler.removeCallbacksAndMessages(null)
     stopNativeTtsOnly()
     shutdownNativeTts()
@@ -364,13 +409,24 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
     try {
       engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {
-          // Active speech started
+          if (utteranceId == null || utteranceId != currentUtteranceId) return
+          mainHandler.post {
+            if (!isPlaybackActive || utteranceId != currentUtteranceId) return@post
+            utteranceStarted = true
+            consecutiveErrors = 0
+            startWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+            startWatchdogRunnable = null
+            val textLen = sentences.getOrNull(currentIndex)?.length ?: 20
+            scheduleDoneWatchdog(utteranceId, textLen)
+          }
         }
 
         override fun onDone(utteranceId: String?) {
           if (utteranceId == null || utteranceId != currentUtteranceId) return
           mainHandler.post {
             if (!isPlaybackActive || utteranceId != currentUtteranceId) return@post
+            consecutiveErrors = 0
+            clearWatchdogs()
             advanceAfterUtteranceDone()
           }
         }
@@ -380,7 +436,7 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
           if (utteranceId == null || utteranceId != currentUtteranceId) return
           mainHandler.post {
             if (!isPlaybackActive || utteranceId != currentUtteranceId) return@post
-            stopPlaybackAndCleanup(reason = "error", isPaused = false)
+            handleUtteranceError()
           }
         }
 
@@ -388,7 +444,7 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
           if (utteranceId == null || utteranceId != currentUtteranceId) return
           mainHandler.post {
             if (!isPlaybackActive || utteranceId != currentUtteranceId) return@post
-            stopPlaybackAndCleanup(reason = "error", isPaused = false)
+            handleUtteranceError()
           }
         }
       })
@@ -441,6 +497,10 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
         candidates.add(Locale.JAPAN)
         candidates.add(Locale.JAPANESE)
       }
+      lower.startsWith("de") -> {
+        candidates.add(Locale.GERMANY)
+        candidates.add(Locale.GERMAN)
+      }
     }
 
     for (loc in candidates) {
@@ -482,6 +542,8 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
 
     val utteranceId = UUID.randomUUID().toString()
     currentUtteranceId = utteranceId
+    utteranceStarted = false
+    clearWatchdogs()
     val params = Bundle().apply {
       putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
       putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
@@ -490,10 +552,79 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
     try {
       val status = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
       if (status != TextToSpeech.SUCCESS) {
-        stopPlaybackAndCleanup(reason = "error", isPaused = false)
+        handleUtteranceError()
+      } else {
+        scheduleStartWatchdog(utteranceId)
       }
     } catch (_: Throwable) {
-      stopPlaybackAndCleanup(reason = "error", isPaused = false)
+      handleUtteranceError()
+    }
+  }
+
+  private fun clearWatchdogs() {
+    startWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+    startWatchdogRunnable = null
+    doneWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+    doneWatchdogRunnable = null
+    retrySpeakRunnable?.let { mainHandler.removeCallbacks(it) }
+    retrySpeakRunnable = null
+    transientResumeRunnable?.let { mainHandler.removeCallbacks(it) }
+    transientResumeRunnable = null
+  }
+
+  private fun scheduleStartWatchdog(utteranceId: String) {
+    val task = Runnable {
+      if (!isPlaybackActive || pausedForTransientFocus || utteranceId != currentUtteranceId || utteranceStarted) {
+        return@Runnable
+      }
+      reinitializeTtsAndRetry()
+    }
+    startWatchdogRunnable = task
+    mainHandler.postDelayed(task, START_WATCHDOG_MS)
+  }
+
+  private fun scheduleDoneWatchdog(utteranceId: String, textLength: Int) {
+    doneWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+    val safeRate = speechRate.coerceAtLeast(0.5f)
+    val timeoutMs = ((textLength * 450L) / safeRate).toLong().coerceIn(20000L, 120000L)
+    val task = Runnable {
+      if (!isPlaybackActive || pausedForTransientFocus || utteranceId != currentUtteranceId) {
+        return@Runnable
+      }
+      advanceAfterUtteranceDone()
+    }
+    doneWatchdogRunnable = task
+    mainHandler.postDelayed(task, timeoutMs)
+  }
+
+  private fun reinitializeTtsAndRetry() {
+    clearWatchdogs()
+    stopNativeTtsOnly()
+    shutdownNativeTts()
+    if (!isPlaybackActive || pausedForTransientFocus) return
+    val task = Runnable {
+      if (isPlaybackActive && !pausedForTransientFocus) {
+        ensureTtsInitializedAndSpeak()
+      }
+    }
+    retrySpeakRunnable = task
+    mainHandler.postDelayed(task, 400L)
+  }
+
+  private fun handleUtteranceError() {
+    clearWatchdogs()
+    if (!isPlaybackActive) return
+    consecutiveErrors += 1
+    when {
+      consecutiveErrors < 2 -> {
+        reinitializeTtsAndRetry()
+      }
+      consecutiveErrors < 5 -> {
+        advanceAfterUtteranceDone()
+      }
+      else -> {
+        stopPlaybackAndCleanup(reason = "error", isPaused = false)
+      }
     }
   }
 
@@ -545,6 +676,8 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
     }
     isPlaybackActive = false
     isRunning = false
+    pausedForTransientFocus = false
+    clearWatchdogs()
     mainHandler.removeCallbacksAndMessages(null)
     stopNativeTtsOnly()
     releaseResources()
@@ -854,8 +987,70 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
     }
   }
 
+  private fun isDisconnectableOutputDevice(device: AudioDeviceInfo): Boolean {
+    if (!device.isSink) return false
+    val type = device.type
+    if (
+      type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+      type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+      type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+      type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+      type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+      type == AudioDeviceInfo.TYPE_USB_DEVICE
+    ) {
+      return true
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      if (
+        type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+        type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+      ) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private fun registerAudioDeviceCallback() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    if (audioDeviceCallback != null) return
+    try {
+      val manager = (audioManager ?: getSystemService(Context.AUDIO_SERVICE) as? AudioManager) ?: return
+      audioManager = manager
+      val callback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+          val disconnected = removedDevices.any { isDisconnectableOutputDevice(it) }
+          if (!disconnected) return
+          mainHandler.post {
+            if (isPlaybackActive || isRunning) {
+              stopPlaybackAndCleanup(reason = "noisy", isPaused = true)
+            }
+          }
+        }
+      }
+      manager.registerAudioDeviceCallback(callback, mainHandler)
+      audioDeviceCallback = callback
+    } catch (_: Throwable) {
+      audioDeviceCallback = null
+    }
+  }
+
+  private fun unregisterAudioDeviceCallback() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val callback = audioDeviceCallback ?: return
+    try {
+      val manager = audioManager ?: getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      manager?.unregisterAudioDeviceCallback(callback)
+    } catch (_: Throwable) {
+      // Ignore if already unregistered
+    } finally {
+      audioDeviceCallback = null
+    }
+  }
+
   private fun releaseResources() {
     unregisterNoisyReceiver()
+    unregisterAudioDeviceCallback()
     releaseMediaSession()
     try {
       if (wakeLock?.isHeld == true) {
@@ -891,6 +1086,8 @@ class TtsKeepAliveService : Service(), TextToSpeech.OnInitListener {
     const val DEFAULT_TITLE = "Đang đọc ngoại ngữ"
     private const val WAKE_LOCK_TAG = "JPZHReader:TtsKeepAlive"
     private const val WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
+    private const val START_WATCHDOG_MS = 6000L
+    private const val TRANSIENT_RESUME_TIMEOUT_MS = 20000L
 
     @Volatile
     var isRunning: Boolean = false

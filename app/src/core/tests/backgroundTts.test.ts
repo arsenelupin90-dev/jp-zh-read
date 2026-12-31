@@ -842,6 +842,13 @@ public class MainApplication {
     expect(serviceKt).toContain('pendingSentences');
     expect(serviceKt).toContain('onTaskRemoved');
     expect(serviceKt).toContain('START_NOT_STICKY');
+    expect(serviceKt).toContain('START_WATCHDOG_MS');
+    expect(serviceKt).toContain('clearWatchdogs');
+    expect(serviceKt).toContain('reinitializeTtsAndRetry');
+    expect(serviceKt).toContain('AudioDeviceCallback');
+    expect(serviceKt).toContain('onAudioDevicesRemoved');
+    expect(serviceKt).toContain('pausedForTransientFocus');
+    expect(serviceKt).toContain('AUDIOFOCUS_GAIN');
     for (const imp of [
       'import android.app.Notification',
       'import android.app.NotificationChannel',
@@ -854,6 +861,8 @@ public class MainApplication {
       'import android.content.IntentFilter',
       'import android.content.pm.ServiceInfo',
       'import android.media.AudioAttributes',
+      'import android.media.AudioDeviceCallback',
+      'import android.media.AudioDeviceInfo',
       'import android.media.AudioFocusRequest',
       'import android.media.AudioManager',
       'import android.media.MediaMetadata',

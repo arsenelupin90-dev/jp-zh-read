@@ -291,6 +291,328 @@ BUILTIN_ZH: Dict[str, Dict[str, Any]] = {
     "措施": {"traditional": "措施", "level": "HSK5", "pos": "noun", "meanings_vi": ["biện pháp"], "meanings_en": ["measure", "step"]},
 }
 
+# Compact built-in German learner dictionary (~185 essential A1-B1 words + news terms)
+BUILTIN_DE: Dict[str, Dict[str, Any]] = {
+    # Articles, pronouns, determiners
+    "der": {"level": "A1", "pos": "article", "meanings_vi": ["cái/người (mạo từ giống đực)"], "meanings_en": ["the (masculine)"]},
+    "die": {"level": "A1", "pos": "article", "meanings_vi": ["cái/người (mạo từ giống cái / số nhiều)"], "meanings_en": ["the (feminine / plural)"]},
+    "das": {"level": "A1", "pos": "article", "meanings_vi": ["cái/người (mạo từ giống trung)"], "meanings_en": ["the (neuter)"]},
+    "ein": {"level": "A1", "pos": "article", "meanings_vi": ["một (mạo từ không xác định)"], "meanings_en": ["a", "an"]},
+    "eine": {"level": "A1", "pos": "article", "meanings_vi": ["một (giống cái)"], "meanings_en": ["a", "an (feminine)"]},
+    "kein": {"level": "A1", "pos": "article", "meanings_vi": ["không có"], "meanings_en": ["no", "not a"]},
+    "ich": {"level": "A1", "pos": "pronoun", "meanings_vi": ["tôi"], "meanings_en": ["I"]},
+    "du": {"level": "A1", "pos": "pronoun", "meanings_vi": ["bạn (thân mật)"], "meanings_en": ["you (informal)"]},
+    "er": {"level": "A1", "pos": "pronoun", "meanings_vi": ["anh ấy", "nó"], "meanings_en": ["he", "it"]},
+    "sie": {"level": "A1", "pos": "pronoun", "meanings_vi": ["cô ấy", "họ", "ngài"], "meanings_en": ["she", "they", "you (formal)"]},
+    "es": {"level": "A1", "pos": "pronoun", "meanings_vi": ["nó"], "meanings_en": ["it"]},
+    "wir": {"level": "A1", "pos": "pronoun", "meanings_vi": ["chúng tôi", "chúng ta"], "meanings_en": ["we"]},
+    "ihr": {"level": "A1", "pos": "pronoun", "meanings_vi": ["các bạn", "của cô ấy/họ"], "meanings_en": ["you (plural)", "her", "their"]},
+    "man": {"level": "A1", "pos": "pronoun", "meanings_vi": ["người ta"], "meanings_en": ["one", "people"]},
+    "sich": {"level": "A2", "pos": "pronoun", "meanings_vi": ["tự mình (phản thân)"], "meanings_en": ["oneself", "itself"]},
+    "dieser": {"level": "A1", "pos": "pronoun", "meanings_vi": ["này"], "meanings_en": ["this"]},
+    "welcher": {"level": "A1", "pos": "pronoun", "meanings_vi": ["nào"], "meanings_en": ["which"]},
+    "mein": {"level": "A1", "pos": "pronoun", "meanings_vi": ["của tôi"], "meanings_en": ["my"]},
+    "dein": {"level": "A1", "pos": "pronoun", "meanings_vi": ["của bạn"], "meanings_en": ["your"]},
+    "unser": {"level": "A1", "pos": "pronoun", "meanings_vi": ["của chúng tôi"], "meanings_en": ["our"]},
+    "all": {"level": "A1", "pos": "pronoun", "meanings_vi": ["tất cả"], "meanings_en": ["all", "every"]},
+    "viel": {"level": "A1", "pos": "adj", "meanings_vi": ["nhiều"], "meanings_en": ["much", "many"]},
+    "wenig": {"level": "A1", "pos": "adj", "meanings_vi": ["ít"], "meanings_en": ["little", "few"]},
+    "einige": {"level": "A2", "pos": "pronoun", "meanings_vi": ["một vài"], "meanings_en": ["some", "several"]},
+    "andere": {"level": "A1", "pos": "adj", "meanings_vi": ["khác"], "meanings_en": ["other", "another"]},
+    # Prepositions & conjunctions
+    "in": {"level": "A1", "pos": "prep", "meanings_vi": ["trong", "ở"], "meanings_en": ["in", "into"]},
+    "im": {"level": "A1", "pos": "prep", "meanings_vi": ["trong (in + dem)"], "meanings_en": ["in the"]},
+    "ins": {"level": "A1", "pos": "prep", "meanings_vi": ["vào trong (in + das)"], "meanings_en": ["into the"]},
+    "auf": {"level": "A1", "pos": "prep", "meanings_vi": ["trên"], "meanings_en": ["on", "onto"]},
+    "an": {"level": "A1", "pos": "prep", "meanings_vi": ["ở, tại, vào"], "meanings_en": ["at", "on", "to"]},
+    "am": {"level": "A1", "pos": "prep", "meanings_vi": ["vào/tại (an + dem)"], "meanings_en": ["at the", "on the"]},
+    "aus": {"level": "A1", "pos": "prep", "meanings_vi": ["từ, ra khỏi"], "meanings_en": ["from", "out of"]},
+    "bei": {"level": "A1", "pos": "prep", "meanings_vi": ["tại, gần, khi"], "meanings_en": ["at", "near", "with"]},
+    "beim": {"level": "A1", "pos": "prep", "meanings_vi": ["tại (bei + dem)"], "meanings_en": ["at the"]},
+    "für": {"level": "A1", "pos": "prep", "meanings_vi": ["cho, vì"], "meanings_en": ["for"]},
+    "mit": {"level": "A1", "pos": "prep", "meanings_vi": ["với, bằng"], "meanings_en": ["with"]},
+    "nach": {"level": "A1", "pos": "prep", "meanings_vi": ["sau, đến, theo"], "meanings_en": ["after", "to", "according to"]},
+    "von": {"level": "A1", "pos": "prep", "meanings_vi": ["của, từ"], "meanings_en": ["from", "of"]},
+    "vom": {"level": "A1", "pos": "prep", "meanings_vi": ["từ (von + dem)"], "meanings_en": ["from the"]},
+    "vor": {"level": "A1", "pos": "prep", "meanings_vi": ["trước"], "meanings_en": ["before", "in front of"]},
+    "zu": {"level": "A1", "pos": "prep", "meanings_vi": ["đến, quá"], "meanings_en": ["to", "too"]},
+    "zum": {"level": "A1", "pos": "prep", "meanings_vi": ["đến (zu + dem)"], "meanings_en": ["to the"]},
+    "zur": {"level": "A1", "pos": "prep", "meanings_vi": ["đến (zu + der)"], "meanings_en": ["to the"]},
+    "über": {"level": "A1", "pos": "prep", "meanings_vi": ["về, trên, hơn"], "meanings_en": ["over", "about"]},
+    "unter": {"level": "A1", "pos": "prep", "meanings_vi": ["dưới, giữa"], "meanings_en": ["under", "among"]},
+    "zwischen": {"level": "A2", "pos": "prep", "meanings_vi": ["giữa"], "meanings_en": ["between"]},
+    "durch": {"level": "A2", "pos": "prep", "meanings_vi": ["qua, bởi"], "meanings_en": ["through", "by"]},
+    "gegen": {"level": "A2", "pos": "prep", "meanings_vi": ["chống lại, khoảng"], "meanings_en": ["against", "around"]},
+    "ohne": {"level": "A1", "pos": "prep", "meanings_vi": ["không có, mà không"], "meanings_en": ["without"]},
+    "um": {"level": "A1", "pos": "prep", "meanings_vi": ["lúc, xung quanh, để"], "meanings_en": ["at", "around", "in order to"]},
+    "seit": {"level": "A2", "pos": "prep", "meanings_vi": ["từ khi, đã được"], "meanings_en": ["since", "for"]},
+    "bis": {"level": "A1", "pos": "prep", "meanings_vi": ["cho đến"], "meanings_en": ["until", "up to"]},
+    "wegen": {"level": "B1", "pos": "prep", "meanings_vi": ["vì, do"], "meanings_en": ["because of"]},
+    "trotz": {"level": "B1", "pos": "prep", "meanings_vi": ["mặc dù, bất chấp"], "meanings_en": ["despite"]},
+    "während": {"level": "B1", "pos": "conjunction", "meanings_vi": ["trong khi, trong suốt"], "meanings_en": ["while", "during"]},
+    "und": {"level": "A1", "pos": "conjunction", "meanings_vi": ["và"], "meanings_en": ["and"]},
+    "oder": {"level": "A1", "pos": "conjunction", "meanings_vi": ["hoặc"], "meanings_en": ["or"]},
+    "aber": {"level": "A1", "pos": "conjunction", "meanings_vi": ["nhưng"], "meanings_en": ["but"]},
+    "denn": {"level": "A1", "pos": "conjunction", "meanings_vi": ["vì, bởi vì"], "meanings_en": ["because", "for"]},
+    "dass": {"level": "A2", "pos": "conjunction", "meanings_vi": ["rằng"], "meanings_en": ["that"]},
+    "weil": {"level": "A2", "pos": "conjunction", "meanings_vi": ["bởi vì"], "meanings_en": ["because"]},
+    "wenn": {"level": "A2", "pos": "conjunction", "meanings_vi": ["nếu, khi"], "meanings_en": ["if", "when"]},
+    "als": {"level": "A2", "pos": "conjunction", "meanings_vi": ["khi (quá khứ), hơn"], "meanings_en": ["when", "than", "as"]},
+    "ob": {"level": "B1", "pos": "conjunction", "meanings_vi": ["liệu có"], "meanings_en": ["whether", "if"]},
+    "obwohl": {"level": "B1", "pos": "conjunction", "meanings_vi": ["mặc dù"], "meanings_en": ["although"]},
+    "damit": {"level": "B1", "pos": "conjunction", "meanings_vi": ["để cho"], "meanings_en": ["so that"]},
+    "sondern": {"level": "A2", "pos": "conjunction", "meanings_vi": ["mà là"], "meanings_en": ["but rather"]},
+    "wie": {"level": "A1", "pos": "adverb", "meanings_vi": ["như thế nào, như"], "meanings_en": ["how", "like", "as"]},
+    "was": {"level": "A1", "pos": "pronoun", "meanings_vi": ["cái gì"], "meanings_en": ["what"]},
+    "wer": {"level": "A1", "pos": "pronoun", "meanings_vi": ["ai"], "meanings_en": ["who"]},
+    "wo": {"level": "A1", "pos": "adverb", "meanings_vi": ["ở đâu"], "meanings_en": ["where"]},
+    "wann": {"level": "A1", "pos": "adverb", "meanings_vi": ["khi nào"], "meanings_en": ["when"]},
+    "warum": {"level": "A1", "pos": "adverb", "meanings_vi": ["tại sao"], "meanings_en": ["why"]},
+    # Adverbs & particles
+    "nicht": {"level": "A1", "pos": "adverb", "meanings_vi": ["không"], "meanings_en": ["not"]},
+    "auch": {"level": "A1", "pos": "adverb", "meanings_vi": ["cũng"], "meanings_en": ["also", "too"]},
+    "noch": {"level": "A1", "pos": "adverb", "meanings_vi": ["vẫn, còn"], "meanings_en": ["still", "yet"]},
+    "schon": {"level": "A1", "pos": "adverb", "meanings_vi": ["đã, rồi"], "meanings_en": ["already"]},
+    "nur": {"level": "A1", "pos": "adverb", "meanings_vi": ["chỉ"], "meanings_en": ["only"]},
+    "sehr": {"level": "A1", "pos": "adverb", "meanings_vi": ["rất"], "meanings_en": ["very"]},
+    "immer": {"level": "A1", "pos": "adverb", "meanings_vi": ["luôn luôn"], "meanings_en": ["always"]},
+    "oft": {"level": "A1", "pos": "adverb", "meanings_vi": ["thường xuyên"], "meanings_en": ["often"]},
+    "heute": {"level": "A1", "pos": "adverb", "meanings_vi": ["hôm nay"], "meanings_en": ["today"]},
+    "gestern": {"level": "A1", "pos": "adverb", "meanings_vi": ["hôm qua"], "meanings_en": ["yesterday"]},
+    "morgen": {"level": "A1", "pos": "adverb", "meanings_vi": ["ngày mai"], "meanings_en": ["tomorrow"]},
+    "jetzt": {"level": "A1", "pos": "adverb", "meanings_vi": ["bây giờ"], "meanings_en": ["now"]},
+    "hier": {"level": "A1", "pos": "adverb", "meanings_vi": ["ở đây"], "meanings_en": ["here"]},
+    "dort": {"level": "A1", "pos": "adverb", "meanings_vi": ["ở kia"], "meanings_en": ["there"]},
+    "dann": {"level": "A1", "pos": "adverb", "meanings_vi": ["sau đó, thì"], "meanings_en": ["then"]},
+    "so": {"level": "A1", "pos": "adverb", "meanings_vi": ["như vậy, rất"], "meanings_en": ["so", "thus"]},
+    "deshalb": {"level": "A2", "pos": "adverb", "meanings_vi": ["vì vậy"], "meanings_en": ["therefore"]},
+    "trotzdem": {"level": "B1", "pos": "adverb", "meanings_vi": ["mặc dù vậy"], "meanings_en": ["nevertheless"]},
+    "wieder": {"level": "A1", "pos": "adverb", "meanings_vi": ["lại, một lần nữa"], "meanings_en": ["again"]},
+    "zusammen": {"level": "A1", "pos": "adverb", "meanings_vi": ["cùng nhau"], "meanings_en": ["together"]},
+    "bald": {"level": "A1", "pos": "adverb", "meanings_vi": ["sớm, chẳng bao lâu"], "meanings_en": ["soon"]},
+    "vielleicht": {"level": "A1", "pos": "adverb", "meanings_vi": ["có lẽ"], "meanings_en": ["maybe", "perhaps"]},
+    "besonders": {"level": "A2", "pos": "adverb", "meanings_vi": ["đặc biệt là"], "meanings_en": ["especially"]},
+    "eigentlich": {"level": "A2", "pos": "adverb", "meanings_vi": ["thực ra"], "meanings_en": ["actually"]},
+    "etwa": {"level": "A2", "pos": "adverb", "meanings_vi": ["khoảng chừng"], "meanings_en": ["approximately", "about"]},
+    "fast": {"level": "A2", "pos": "adverb", "meanings_vi": ["gần như"], "meanings_en": ["almost"]},
+    "ganz": {"level": "A1", "pos": "adverb", "meanings_vi": ["hoàn toàn, khá"], "meanings_en": ["quite", "completely"]},
+    "bereits": {"level": "B1", "pos": "adverb", "meanings_vi": ["đã, sớm đã"], "meanings_en": ["already"]},
+    # Core verbs (A1-B1)
+    "sein": {"level": "A1", "pos": "verb", "meanings_vi": ["là, thì, ở"], "meanings_en": ["to be"]},
+    "haben": {"level": "A1", "pos": "verb", "meanings_vi": ["có"], "meanings_en": ["to have"]},
+    "werden": {"level": "A2", "pos": "verb", "meanings_vi": ["trở thành, sẽ (trợ động từ)"], "meanings_en": ["to become", "will"]},
+    "können": {"level": "A1", "pos": "verb", "meanings_vi": ["có thể"], "meanings_en": ["can", "to be able to"]},
+    "müssen": {"level": "A1", "pos": "verb", "meanings_vi": ["phải"], "meanings_en": ["must", "to have to"]},
+    "wollen": {"level": "A1", "pos": "verb", "meanings_vi": ["muốn"], "meanings_en": ["to want to"]},
+    "dürfen": {"level": "A1", "pos": "verb", "meanings_vi": ["được phép"], "meanings_en": ["may", "to be allowed to"]},
+    "sollen": {"level": "A1", "pos": "verb", "meanings_vi": ["nên, được bảo là"], "meanings_en": ["should", "to be supposed to"]},
+    "mögen": {"level": "A1", "pos": "verb", "meanings_vi": ["thích"], "meanings_en": ["to like"]},
+    "machen": {"level": "A1", "pos": "verb", "meanings_vi": ["làm"], "meanings_en": ["to make", "to do"]},
+    "gehen": {"level": "A1", "pos": "verb", "meanings_vi": ["đi"], "meanings_en": ["to go"]},
+    "kommen": {"level": "A1", "pos": "verb", "meanings_vi": ["đến"], "meanings_en": ["to come"]},
+    "sagen": {"level": "A1", "pos": "verb", "meanings_vi": ["nói"], "meanings_en": ["to say"]},
+    "geben": {"level": "A1", "pos": "verb", "meanings_vi": ["cho, có (es gibt)"], "meanings_en": ["to give"]},
+    "sehen": {"level": "A1", "pos": "verb", "meanings_vi": ["thấy, nhìn"], "meanings_en": ["to see"]},
+    "wissen": {"level": "A1", "pos": "verb", "meanings_vi": ["biết"], "meanings_en": ["to know"]},
+    "kennen": {"level": "A1", "pos": "verb", "meanings_vi": ["quen biết"], "meanings_en": ["to know (person/place)"]},
+    "finden": {"level": "A1", "pos": "verb", "meanings_vi": ["tìm thấy, thấy rằng"], "meanings_en": ["to find"]},
+    "stehen": {"level": "A1", "pos": "verb", "meanings_vi": ["đứng"], "meanings_en": ["to stand"]},
+    "liegen": {"level": "A1", "pos": "verb", "meanings_vi": ["nằm"], "meanings_en": ["to lie", "to be located"]},
+    "bleiben": {"level": "A1", "pos": "verb", "meanings_vi": ["ở lại"], "meanings_en": ["to stay", "to remain"]},
+    "fahren": {"level": "A1", "pos": "verb", "meanings_vi": ["lái xe, đi (bằng xe)"], "meanings_en": ["to drive", "to go (by vehicle)"]},
+    "nehmen": {"level": "A1", "pos": "verb", "meanings_vi": ["lấy"], "meanings_en": ["to take"]},
+    "sprechen": {"level": "A1", "pos": "verb", "meanings_vi": ["nói chuyện"], "meanings_en": ["to speak"]},
+    "helfen": {"level": "A1", "pos": "verb", "meanings_vi": ["giúp đỡ"], "meanings_en": ["to help"]},
+    "arbeiten": {"level": "A1", "pos": "verb", "meanings_vi": ["làm việc"], "meanings_en": ["to work"]},
+    "lernen": {"level": "A1", "pos": "verb", "meanings_vi": ["học"], "meanings_en": ["to learn"]},
+    "lesen": {"level": "A1", "pos": "verb", "meanings_vi": ["đọc"], "meanings_en": ["to read"]},
+    "schreiben": {"level": "A1", "pos": "verb", "meanings_vi": ["viết"], "meanings_en": ["to write"]},
+    "hören": {"level": "A1", "pos": "verb", "meanings_vi": ["nghe"], "meanings_en": ["to hear", "to listen"]},
+    "leben": {"level": "A1", "pos": "verb", "meanings_vi": ["sống"], "meanings_en": ["to live"]},
+    "wohnen": {"level": "A1", "pos": "verb", "meanings_vi": ["cư trú, sống ở"], "meanings_en": ["to reside", "to live"]},
+    "essen": {"level": "A1", "pos": "verb", "meanings_vi": ["ăn"], "meanings_en": ["to eat"]},
+    "trinken": {"level": "A1", "pos": "verb", "meanings_vi": ["uống"], "meanings_en": ["to drink"]},
+    "schlafen": {"level": "A1", "pos": "verb", "meanings_vi": ["ngủ"], "meanings_en": ["to sleep"]},
+    "kaufen": {"level": "A1", "pos": "verb", "meanings_vi": ["mua"], "meanings_en": ["to buy"]},
+    "zahlen": {"level": "A1", "pos": "verb", "meanings_vi": ["trả tiền"], "meanings_en": ["to pay"]},
+    "bezahlen": {"level": "A1", "pos": "verb", "meanings_vi": ["thanh toán"], "meanings_en": ["to pay"]},
+    "suchen": {"level": "A1", "pos": "verb", "meanings_vi": ["tìm kiếm"], "meanings_en": ["to search", "to look for"]},
+    "fragen": {"level": "A1", "pos": "verb", "meanings_vi": ["hỏi"], "meanings_en": ["to ask"]},
+    "antworten": {"level": "A1", "pos": "verb", "meanings_vi": ["trả lời"], "meanings_en": ["to answer"]},
+    "brauchen": {"level": "A1", "pos": "verb", "meanings_vi": ["cần"], "meanings_en": ["to need"]},
+    "glauben": {"level": "A1", "pos": "verb", "meanings_vi": ["tin rằng"], "meanings_en": ["to believe"]},
+    "denken": {"level": "A2", "pos": "verb", "meanings_vi": ["nghĩ"], "meanings_en": ["to think"]},
+    "beginnen": {"level": "A1", "pos": "verb", "meanings_vi": ["bắt đầu"], "meanings_en": ["to begin"]},
+    "spielen": {"level": "A1", "pos": "verb", "meanings_vi": ["chơi"], "meanings_en": ["to play"]},
+    "zeigen": {"level": "A2", "pos": "verb", "meanings_vi": ["cho thấy, chỉ ra"], "meanings_en": ["to show"]},
+    "bringen": {"level": "A1", "pos": "verb", "meanings_vi": ["mang đến"], "meanings_en": ["to bring"]},
+    "halten": {"level": "A2", "pos": "verb", "meanings_vi": ["giữ, dừng, cho là"], "meanings_en": ["to hold", "to stop"]},
+    "treffen": {"level": "A1", "pos": "verb", "meanings_vi": ["gặp"], "meanings_en": ["to meet"]},
+    "lassen": {"level": "A2", "pos": "verb", "meanings_vi": ["để cho, nhờ"], "meanings_en": ["to let", "to leave"]},
+    "laufen": {"level": "A1", "pos": "verb", "meanings_vi": ["chạy, đi bộ"], "meanings_en": ["to run", "to walk"]},
+    "heißen": {"level": "A1", "pos": "verb", "meanings_vi": ["tên là, có nghĩa là"], "meanings_en": ["to be called", "to mean"]},
+    "bekommen": {"level": "A1", "pos": "verb", "meanings_vi": ["nhận được"], "meanings_en": ["to get", "to receive"]},
+    "verstehen": {"level": "A1", "pos": "verb", "meanings_vi": ["hiểu"], "meanings_en": ["to understand"]},
+    "bauen": {"level": "A2", "pos": "verb", "meanings_vi": ["xây dựng"], "meanings_en": ["to build"]},
+    "planen": {"level": "A2", "pos": "verb", "meanings_vi": ["lên kế hoạch"], "meanings_en": ["to plan"]},
+    "steigen": {"level": "B1", "pos": "verb", "meanings_vi": ["tăng lên, leo lên"], "meanings_en": ["to rise", "to climb"]},
+    "sinken": {"level": "B1", "pos": "verb", "meanings_vi": ["giảm xuống, chìm"], "meanings_en": ["to sink", "to fall"]},
+    "gewinnen": {"level": "A2", "pos": "verb", "meanings_vi": ["thắng, đạt được"], "meanings_en": ["to win"]},
+    "verlieren": {"level": "A2", "pos": "verb", "meanings_vi": ["thua, đánh mất"], "meanings_en": ["to lose"]},
+    "schließen": {"level": "A2", "pos": "verb", "meanings_vi": ["đóng lại"], "meanings_en": ["to close"]},
+    "öffnen": {"level": "A1", "pos": "verb", "meanings_vi": ["mở ra"], "meanings_en": ["to open"]},
+    "entscheiden": {"level": "B1", "pos": "verb", "meanings_vi": ["quyết định"], "meanings_en": ["to decide"]},
+    "erklären": {"level": "A2", "pos": "verb", "meanings_vi": ["giải thích"], "meanings_en": ["to explain"]},
+    "passieren": {"level": "A2", "pos": "verb", "meanings_vi": ["xảy ra"], "meanings_en": ["to happen"]},
+    "warten": {"level": "A1", "pos": "verb", "meanings_vi": ["chờ đợi"], "meanings_en": ["to wait"]},
+    "erhalten": {"level": "B1", "pos": "verb", "meanings_vi": ["nhận được, duy trì"], "meanings_en": ["to receive", "to maintain"]},
+    "schützen": {"level": "B1", "pos": "verb", "meanings_vi": ["bảo vệ"], "meanings_en": ["to protect"]},
+    "ändern": {"level": "A2", "pos": "verb", "meanings_vi": ["thay đổi"], "meanings_en": ["to change"]},
+    "kosten": {"level": "A1", "pos": "verb", "meanings_vi": ["có giá"], "meanings_en": ["to cost"]},
+    "fehlen": {"level": "A2", "pos": "verb", "meanings_vi": ["thiếu, vắng"], "meanings_en": ["to be missing"]},
+    "versuchen": {"level": "A2", "pos": "verb", "meanings_vi": ["thử, cố gắng"], "meanings_en": ["to try"]},
+    "berichten": {"level": "B1", "pos": "verb", "meanings_vi": ["đưa tin, báo cáo"], "meanings_en": ["to report"]},
+    "wählen": {"level": "B1", "pos": "verb", "meanings_vi": ["chọn, bầu cử"], "meanings_en": ["to choose", "to vote"]},
+    "demonstrieren": {"level": "B1", "pos": "verb", "meanings_vi": ["biểu tình, minh họa"], "meanings_en": ["to demonstrate", "to protest"]},
+    # Core nouns (with gender article in meanings_vi/pos hint)
+    "Deutschland": {"level": "A1", "pos": "noun", "meanings_vi": ["nước Đức (das)"], "meanings_en": ["Germany"]},
+    "Europa": {"level": "A1", "pos": "noun", "meanings_vi": ["châu Âu"], "meanings_en": ["Europe"]},
+    "Welt": {"level": "A1", "pos": "noun", "meanings_vi": ["thế giới (die Welt)"], "meanings_en": ["world"]},
+    "Land": {"level": "A1", "pos": "noun", "meanings_vi": ["đất nước, vùng quê (das Land)"], "meanings_en": ["country", "land"]},
+    "Stadt": {"level": "A1", "pos": "noun", "meanings_vi": ["thành phố (die Stadt)"], "meanings_en": ["city"]},
+    "Mensch": {"level": "A1", "pos": "noun", "meanings_vi": ["con người (der Mensch)"], "meanings_en": ["human", "person"]},
+    "Leute": {"level": "A1", "pos": "noun", "meanings_vi": ["mọi người (die Leute, pl.)"], "meanings_en": ["people"]},
+    "Mann": {"level": "A1", "pos": "noun", "meanings_vi": ["đàn ông (der Mann)"], "meanings_en": ["man"]},
+    "Frau": {"level": "A1", "pos": "noun", "meanings_vi": ["phụ nữ, bà (die Frau)"], "meanings_en": ["woman", "Mrs."]},
+    "Kind": {"level": "A1", "pos": "noun", "meanings_vi": ["trẻ em (das Kind)"], "meanings_en": ["child"]},
+    "Familie": {"level": "A1", "pos": "noun", "meanings_vi": ["gia đình (die Familie)"], "meanings_en": ["family"]},
+    "Eltern": {"level": "A1", "pos": "noun", "meanings_vi": ["cha mẹ (die Eltern, pl.)"], "meanings_en": ["parents"]},
+    "Freund": {"level": "A1", "pos": "noun", "meanings_vi": ["bạn bè (der Freund)"], "meanings_en": ["friend"]},
+    "Regierung": {"level": "B1", "pos": "noun", "meanings_vi": ["chính phủ (die Regierung)"], "meanings_en": ["government"]},
+    "Politik": {"level": "B1", "pos": "noun", "meanings_vi": ["chính trị (die Politik)"], "meanings_en": ["politics"]},
+    "Politiker": {"level": "B1", "pos": "noun", "meanings_vi": ["chính trị gia (der Politiker)"], "meanings_en": ["politician"]},
+    "Partei": {"level": "B1", "pos": "noun", "meanings_vi": ["đảng phái (die Partei)"], "meanings_en": ["political party"]},
+    "Wahl": {"level": "B1", "pos": "noun", "meanings_vi": ["cuộc bầu cử, sự lựa chọn (die Wahl)"], "meanings_en": ["election", "choice"]},
+    "Gesetz": {"level": "B1", "pos": "noun", "meanings_vi": ["luật pháp (das Gesetz)"], "meanings_en": ["law"]},
+    "Polizei": {"level": "A1", "pos": "noun", "meanings_vi": ["cảnh sát (die Polizei)"], "meanings_en": ["police"]},
+    "Nachricht": {"level": "A2", "pos": "noun", "meanings_vi": ["tin tức, bản tin (die Nachricht)"], "meanings_en": ["news item", "message"]},
+    "Zeitung": {"level": "A1", "pos": "noun", "meanings_vi": ["tờ báo (die Zeitung)"], "meanings_en": ["newspaper"]},
+    "Wetter": {"level": "A1", "pos": "noun", "meanings_vi": ["thời tiết (das Wetter)"], "meanings_en": ["weather"]},
+    "Klima": {"level": "B1", "pos": "noun", "meanings_vi": ["khí hậu (das Klima)"], "meanings_en": ["climate"]},
+    "Umwelt": {"level": "B1", "pos": "noun", "meanings_vi": ["môi trường (die Umwelt)"], "meanings_en": ["environment"]},
+    "Energie": {"level": "B1", "pos": "noun", "meanings_vi": ["năng lượng (die Energie)"], "meanings_en": ["energy"]},
+    "Strom": {"level": "A2", "pos": "noun", "meanings_vi": ["điện năng (der Strom)"], "meanings_en": ["electricity"]},
+    "Schule": {"level": "A1", "pos": "noun", "meanings_vi": ["trường học (die Schule)"], "meanings_en": ["school"]},
+    "Lehrer": {"level": "A1", "pos": "noun", "meanings_vi": ["giáo viên (der Lehrer)"], "meanings_en": ["teacher"]},
+    "Schüler": {"level": "A1", "pos": "noun", "meanings_vi": ["học sinh (der Schüler)"], "meanings_en": ["pupil", "student"]},
+    "Universität": {"level": "A1", "pos": "noun", "meanings_vi": ["trường đại học (die Universität)"], "meanings_en": ["university"]},
+    "Arbeit": {"level": "A1", "pos": "noun", "meanings_vi": ["công việc (die Arbeit)"], "meanings_en": ["work", "job"]},
+    "Wirtschaft": {"level": "B1", "pos": "noun", "meanings_vi": ["kinh tế (die Wirtschaft)"], "meanings_en": ["economy"]},
+    "Unternehmen": {"level": "B1", "pos": "noun", "meanings_vi": ["doanh nghiệp (das Unternehmen)"], "meanings_en": ["company", "enterprise"]},
+    "Firma": {"level": "A1", "pos": "noun", "meanings_vi": ["công ty (die Firma)"], "meanings_en": ["company", "firm"]},
+    "Geld": {"level": "A1", "pos": "noun", "meanings_vi": ["tiền (das Geld)"], "meanings_en": ["money"]},
+    "Euro": {"level": "A1", "pos": "noun", "meanings_vi": ["đồng Euro (der Euro)"], "meanings_en": ["euro"]},
+    "Preis": {"level": "A1", "pos": "noun", "meanings_vi": ["giá cả, giải thưởng (der Preis)"], "meanings_en": ["price", "prize"]},
+    "Kosten": {"level": "A2", "pos": "noun", "meanings_vi": ["chi phí (die Kosten, pl.)"], "meanings_en": ["costs"]},
+    "Zeit": {"level": "A1", "pos": "noun", "meanings_vi": ["thời gian (die Zeit)"], "meanings_en": ["time"]},
+    "Jahr": {"level": "A1", "pos": "noun", "meanings_vi": ["năm (das Jahr)"], "meanings_en": ["year"]},
+    "Monat": {"level": "A1", "pos": "noun", "meanings_vi": ["tháng (der Monat)"], "meanings_en": ["month"]},
+    "Woche": {"level": "A1", "pos": "noun", "meanings_vi": ["tuần (die Woche)"], "meanings_en": ["week"]},
+    "Tag": {"level": "A1", "pos": "noun", "meanings_vi": ["ngày (der Tag)"], "meanings_en": ["day"]},
+    "Stunde": {"level": "A1", "pos": "noun", "meanings_vi": ["giờ đồng hồ (die Stunde)"], "meanings_en": ["hour"]},
+    "Minute": {"level": "A1", "pos": "noun", "meanings_vi": ["phút (die Minute)"], "meanings_en": ["minute"]},
+    "Nacht": {"level": "A1", "pos": "noun", "meanings_vi": ["đêm (die Nacht)"], "meanings_en": ["night"]},
+    "Haus": {"level": "A1", "pos": "noun", "meanings_vi": ["ngôi nhà (das Haus)"], "meanings_en": ["house"]},
+    "Wohnung": {"level": "A1", "pos": "noun", "meanings_vi": ["căn hộ (die Wohnung)"], "meanings_en": ["apartment"]},
+    "Straße": {"level": "A1", "pos": "noun", "meanings_vi": ["đường phố (die Straße)"], "meanings_en": ["street"]},
+    "Auto": {"level": "A1", "pos": "noun", "meanings_vi": ["ô tô (das Auto)"], "meanings_en": ["car"]},
+    "Zug": {"level": "A1", "pos": "noun", "meanings_vi": ["tàu hỏa (der Zug)"], "meanings_en": ["train"]},
+    "Bahn": {"level": "A1", "pos": "noun", "meanings_vi": ["đường sắt, tàu điện (die Bahn)"], "meanings_en": ["rail", "train"]},
+    "Bus": {"level": "A1", "pos": "noun", "meanings_vi": ["xe buýt (der Bus)"], "meanings_en": ["bus"]},
+    "Flughafen": {"level": "A1", "pos": "noun", "meanings_vi": ["sân bay (der Flughafen)"], "meanings_en": ["airport"]},
+    "Wasser": {"level": "A1", "pos": "noun", "meanings_vi": ["nước (das Wasser)"], "meanings_en": ["water"]},
+    "Essen": {"level": "A1", "pos": "noun", "meanings_vi": ["đồ ăn, bữa ăn (das Essen)"], "meanings_en": ["food", "meal"]},
+    "Buch": {"level": "A1", "pos": "noun", "meanings_vi": ["quyển sách (das Buch)"], "meanings_en": ["book"]},
+    "Sprache": {"level": "A1", "pos": "noun", "meanings_vi": ["ngôn ngữ (die Sprache)"], "meanings_en": ["language"]},
+    "Wort": {"level": "A1", "pos": "noun", "meanings_vi": ["từ vựng (das Wort)"], "meanings_en": ["word"]},
+    "Frage": {"level": "A1", "pos": "noun", "meanings_vi": ["câu hỏi (die Frage)"], "meanings_en": ["question"]},
+    "Antwort": {"level": "A1", "pos": "noun", "meanings_vi": ["câu trả lời (die Antwort)"], "meanings_en": ["answer"]},
+    "Problem": {"level": "A1", "pos": "noun", "meanings_vi": ["vấn đề (das Problem)"], "meanings_en": ["problem"]},
+    "Hilfe": {"level": "A1", "pos": "noun", "meanings_vi": ["sự giúp đỡ (die Hilfe)"], "meanings_en": ["help"]},
+    "Arzt": {"level": "A1", "pos": "noun", "meanings_vi": ["bác sĩ (der Arzt)"], "meanings_en": ["doctor"]},
+    "Krankenhaus": {"level": "A2", "pos": "noun", "meanings_vi": ["bệnh viện (das Krankenhaus)"], "meanings_en": ["hospital"]},
+    "Gesundheit": {"level": "A2", "pos": "noun", "meanings_vi": ["sức khỏe (die Gesundheit)"], "meanings_en": ["health"]},
+    "Leben": {"level": "A1", "pos": "noun", "meanings_vi": ["cuộc sống (das Leben)"], "meanings_en": ["life"]},
+    "Weg": {"level": "A2", "pos": "noun", "meanings_vi": ["con đường, cách thức (der Weg)"], "meanings_en": ["way", "path"]},
+    "Ort": {"level": "A1", "pos": "noun", "meanings_vi": ["nơi chốn, địa điểm (der Ort)"], "meanings_en": ["place"]},
+    "Teil": {"level": "A1", "pos": "noun", "meanings_vi": ["phần (der Teil)"], "meanings_en": ["part"]},
+    "Grund": {"level": "A2", "pos": "noun", "meanings_vi": ["lý do (der Grund)"], "meanings_en": ["reason"]},
+    "Ziel": {"level": "A2", "pos": "noun", "meanings_vi": ["mục tiêu (das Ziel)"], "meanings_en": ["goal", "destination"]},
+    "Plan": {"level": "A2", "pos": "noun", "meanings_vi": ["kế hoạch (der Plan)"], "meanings_en": ["plan"]},
+    "Krieg": {"level": "B1", "pos": "noun", "meanings_vi": ["chiến tranh (der Krieg)"], "meanings_en": ["war"]},
+    "Frieden": {"level": "B1", "pos": "noun", "meanings_vi": ["hòa bình (der Frieden)"], "meanings_en": ["peace"]},
+    "Sicherheit": {"level": "B1", "pos": "noun", "meanings_vi": ["an toàn, an ninh (die Sicherheit)"], "meanings_en": ["safety", "security"]},
+    "Gefahr": {"level": "B1", "pos": "noun", "meanings_vi": ["nguy hiểm (die Gefahr)"], "meanings_en": ["danger"]},
+    "Internet": {"level": "A1", "pos": "noun", "meanings_vi": ["mạng Internet (das Internet)"], "meanings_en": ["internet"]},
+    "Computer": {"level": "A1", "pos": "noun", "meanings_vi": ["máy tính (der Computer)"], "meanings_en": ["computer"]},
+    "Programm": {"level": "A2", "pos": "noun", "meanings_vi": ["chương trình (das Programm)"], "meanings_en": ["program"]},
+    "Information": {"level": "A1", "pos": "noun", "meanings_vi": ["thông tin (die Information)"], "meanings_en": ["information"]},
+    "Sport": {"level": "A1", "pos": "noun", "meanings_vi": ["thể thao (der Sport)"], "meanings_en": ["sport"]},
+    "Fußball": {"level": "A1", "pos": "noun", "meanings_vi": ["bóng đá (der Fußball)"], "meanings_en": ["football", "soccer"]},
+    "Regen": {"level": "A1", "pos": "noun", "meanings_vi": ["cơn mưa (der Regen)"], "meanings_en": ["rain"]},
+    "Sonne": {"level": "A1", "pos": "noun", "meanings_vi": ["mặt trời (die Sonne)"], "meanings_en": ["sun"]},
+    "Tier": {"level": "A2", "pos": "noun", "meanings_vi": ["động vật (das Tier)"], "meanings_en": ["animal"]},
+    "Baum": {"level": "A2", "pos": "noun", "meanings_vi": ["cái cây (der Baum)"], "meanings_en": ["tree"]},
+    "Prozent": {"level": "A2", "pos": "noun", "meanings_vi": ["phần trăm (das Prozent)"], "meanings_en": ["percent"]},
+    "Beispiel": {"level": "A1", "pos": "noun", "meanings_vi": ["ví dụ (das Beispiel)"], "meanings_en": ["example"]},
+    "Möglichkeit": {"level": "B1", "pos": "noun", "meanings_vi": ["khả năng, cơ hội (die Möglichkeit)"], "meanings_en": ["possibility", "opportunity"]},
+    # Core adjectives (A1-B1)
+    "neu": {"level": "A1", "pos": "adj", "meanings_vi": ["mới"], "meanings_en": ["new"]},
+    "alt": {"level": "A1", "pos": "adj", "meanings_vi": ["cũ, già"], "meanings_en": ["old"]},
+    "groß": {"level": "A1", "pos": "adj", "meanings_vi": ["lớn, to, cao"], "meanings_en": ["big", "large", "tall"]},
+    "klein": {"level": "A1", "pos": "adj", "meanings_vi": ["nhỏ, bé"], "meanings_en": ["small", "little"]},
+    "gut": {"level": "A1", "pos": "adj", "meanings_vi": ["tốt, giỏi"], "meanings_en": ["good", "well"]},
+    "schlecht": {"level": "A1", "pos": "adj", "meanings_vi": ["xấu, tệ"], "meanings_en": ["bad"]},
+    "hoch": {"level": "A1", "pos": "adj", "meanings_vi": ["cao"], "meanings_en": ["high"]},
+    "niedrig": {"level": "A2", "pos": "adj", "meanings_vi": ["thấp"], "meanings_en": ["low"]},
+    "schnell": {"level": "A1", "pos": "adj", "meanings_vi": ["nhanh"], "meanings_en": ["fast", "quick"]},
+    "langsam": {"level": "A1", "pos": "adj", "meanings_vi": ["chậm"], "meanings_en": ["slow"]},
+    "lang": {"level": "A1", "pos": "adj", "meanings_vi": ["dài"], "meanings_en": ["long"]},
+    "kurz": {"level": "A1", "pos": "adj", "meanings_vi": ["ngắn"], "meanings_en": ["short"]},
+    "wichtig": {"level": "A1", "pos": "adj", "meanings_vi": ["quan trọng"], "meanings_en": ["important"]},
+    "leicht": {"level": "A1", "pos": "adj", "meanings_vi": ["dễ, nhẹ"], "meanings_en": ["easy", "light"]},
+    "einfach": {"level": "A1", "pos": "adj", "meanings_vi": ["đơn giản, dễ"], "meanings_en": ["simple", "easy"]},
+    "schwer": {"level": "A1", "pos": "adj", "meanings_vi": ["khó, nặng"], "meanings_en": ["difficult", "heavy"]},
+    "teuer": {"level": "A1", "pos": "adj", "meanings_vi": ["đắt"], "meanings_en": ["expensive"]},
+    "billig": {"level": "A1", "pos": "adj", "meanings_vi": ["rẻ"], "meanings_en": ["cheap"]},
+    "jung": {"level": "A1", "pos": "adj", "meanings_vi": ["trẻ"], "meanings_en": ["young"]},
+    "schön": {"level": "A1", "pos": "adj", "meanings_vi": ["đẹp"], "meanings_en": ["beautiful", "nice"]},
+    "warm": {"level": "A1", "pos": "adj", "meanings_vi": ["ấm"], "meanings_en": ["warm"]},
+    "kalt": {"level": "A1", "pos": "adj", "meanings_vi": ["lạnh"], "meanings_en": ["cold"]},
+    "stark": {"level": "A2", "pos": "adj", "meanings_vi": ["mạnh"], "meanings_en": ["strong"]},
+    "schwach": {"level": "A2", "pos": "adj", "meanings_vi": ["yếu"], "meanings_en": ["weak"]},
+    "sicher": {"level": "A2", "pos": "adj", "meanings_vi": ["an toàn, chắc chắn"], "meanings_en": ["safe", "sure"]},
+    "gefährlich": {"level": "A2", "pos": "adj", "meanings_vi": ["nguy hiểm"], "meanings_en": ["dangerous"]},
+    "möglich": {"level": "A2", "pos": "adj", "meanings_vi": ["có thể"], "meanings_en": ["possible"]},
+    "richtig": {"level": "A1", "pos": "adj", "meanings_vi": ["đúng"], "meanings_en": ["right", "correct"]},
+    "falsch": {"level": "A1", "pos": "adj", "meanings_vi": ["sai"], "meanings_en": ["wrong", "false"]},
+    "deutsch": {"level": "A1", "pos": "adj", "meanings_vi": ["thuộc nước Đức"], "meanings_en": ["German"]},
+    "international": {"level": "A2", "pos": "adj", "meanings_vi": ["quốc tế"], "meanings_en": ["international"]},
+    "gesund": {"level": "A1", "pos": "adj", "meanings_vi": ["khỏe mạnh"], "meanings_en": ["healthy"]},
+    "krank": {"level": "A1", "pos": "adj", "meanings_vi": ["bị ốm"], "meanings_en": ["sick", "ill"]},
+    "frei": {"level": "A1", "pos": "adj", "meanings_vi": ["tự do, rảnh, miễn phí"], "meanings_en": ["free"]},
+    "voll": {"level": "A1", "pos": "adj", "meanings_vi": ["đầy"], "meanings_en": ["full"]},
+    "erste": {"level": "A1", "pos": "adj", "meanings_vi": ["đầu tiên"], "meanings_en": ["first"]},
+    "letzte": {"level": "A1", "pos": "adj", "meanings_vi": ["cuối cùng, vừa rồi"], "meanings_en": ["last"]},
+    "nächste": {"level": "A1", "pos": "adj", "meanings_vi": ["tiếp theo, tới"], "meanings_en": ["next"]},
+    "mehrere": {"level": "B1", "pos": "adj", "meanings_vi": ["nhiều, một vài"], "meanings_en": ["several"]},
+    "politisch": {"level": "B1", "pos": "adj", "meanings_vi": ["thuộc chính trị"], "meanings_en": ["political"]},
+}
+# Build lowercase lookup index once for case-insensitive fallback on BUILTIN_DE
+_BUILTIN_DE_LOWER: Dict[str, tuple[str, Dict[str, Any]]] = {}
+for _de_k, _de_v in BUILTIN_DE.items():
+    _BUILTIN_DE_LOWER.setdefault(_de_k.lower(), (_de_k, _de_v))
+
 
 def _load_json_if_exists(path: Path) -> Dict[str, Any]:
     if not path.exists():
@@ -336,6 +658,14 @@ class DictionaryLookup:
         self._jlpt: Dict[str, str] = _load_json_if_exists(self.cache_dir / "jlpt.json")
         self._cedict: Dict[str, Dict[str, Any]] = _load_json_if_exists(self.cache_dir / "cedict.json")
         self._hsk30: Dict[str, str] = _load_json_if_exists(self.cache_dir / "hsk30.json")
+        self._de_dict: Dict[str, Dict[str, Any]] = _load_json_if_exists(self.cache_dir / "de_dict.json")
+        self._de_cefr: Dict[str, str] = _load_json_if_exists(self.cache_dir / "de_cefr.json")
+        self._de_dict_lower: Dict[str, Dict[str, Any]] = {
+            k.lower(): v for k, v in self._de_dict.items()
+        }
+        self._de_cefr_lower: Dict[str, str] = {
+            k.lower(): v for k, v in self._de_cefr.items()
+        }
 
     def resolve_zh_level(self, simplified: str) -> Optional[str]:
         """Look up HSK 3.0 level with reduplication and jieba numeral/complement fallbacks."""
@@ -475,6 +805,108 @@ class DictionaryLookup:
             "han_viet": han_viet,
             "level": level,
             "pos": pos or "other",
+            "meanings_vi": meanings_vi,
+            "meanings_en": meanings_en,
+        }
+
+    def _de_candidates(self, lemma_or_surface: str) -> List[str]:
+        """Generate ordered fallback candidates for German lookup.
+
+        Order: exact -> lowercase -> stripped Mediopunkt ('·') -> simple inflection/plural stripping.
+        """
+        raw = (lemma_or_surface or "").strip()
+        if not raw:
+            return []
+        candidates: List[str] = []
+
+        def _add(c: str) -> None:
+            if c and c not in candidates:
+                candidates.append(c)
+
+        stripped = raw.replace("·", "")
+        for base in (raw, stripped):
+            _add(base)
+            _add(base.lower())
+            # Also try capitalized noun form when input is lowercase
+            if base and base[0].islower():
+                _add(base[0].upper() + base[1:])
+
+        # Simple plural / inflection stripping on the Mediopunkt-free form
+        for suf in ("en", "e", "n", "s", "t"):
+            if len(stripped) > len(suf) + 2 and stripped.lower().endswith(suf):
+                stem = stripped[: -len(suf)]
+                _add(stem)
+                _add(stem.lower())
+                if stem[0].islower():
+                    _add(stem[0].upper() + stem[1:])
+                # Common verb infinitive recovery: macht -> machen, kauft -> kaufen
+                if suf == "t":
+                    _add(stem.lower() + "en")
+        return candidates
+
+    def resolve_de_level(self, lemma_or_surface: str) -> Optional[str]:
+        """Look up German CEFR level (A1..C2) across built-in and optional de_cefr.json."""
+        for cand in self._de_candidates(lemma_or_surface):
+            if cand in self._de_cefr:
+                return self._de_cefr[cand]
+            low = cand.lower()
+            if low in self._de_cefr_lower:
+                return self._de_cefr_lower[low]
+            if cand in BUILTIN_DE:
+                return BUILTIN_DE[cand].get("level")
+            if low in _BUILTIN_DE_LOWER:
+                return _BUILTIN_DE_LOWER[low][1].get("level")
+        return None
+
+    def lookup_de(self, lemma_or_surface: str, default_pos: str = "other") -> Dict[str, Any]:
+        """Build a vocab record dict for a German lemma or surface form."""
+        raw = (lemma_or_surface or "").strip()
+        clean_lemma = raw.replace("·", "") or raw
+        builtin: Optional[Dict[str, Any]] = None
+        ext_entry: Optional[Dict[str, Any]] = None
+        canonical_lemma = clean_lemma
+
+        for cand in self._de_candidates(raw):
+            if builtin is None:
+                if cand in BUILTIN_DE:
+                    builtin = BUILTIN_DE[cand]
+                    canonical_lemma = cand
+                elif cand.lower() in _BUILTIN_DE_LOWER:
+                    canonical_lemma, builtin = _BUILTIN_DE_LOWER[cand.lower()]
+            if ext_entry is None:
+                if cand in self._de_dict:
+                    ext_entry = self._de_dict[cand]
+                elif cand.lower() in self._de_dict_lower:
+                    ext_entry = self._de_dict_lower[cand.lower()]
+            if builtin is not None and ext_entry is not None:
+                break
+
+        level = self.resolve_de_level(raw)
+        if level is None and builtin is not None:
+            level = builtin.get("level")
+
+        pos = (
+            (builtin.get("pos") if builtin else None)
+            or (ext_entry.get("pos") if ext_entry else None)
+            or default_pos
+            or "other"
+        )
+        meanings_vi: List[str] = list(builtin.get("meanings_vi", [])) if builtin else []
+        meanings_en: List[str] = []
+        if builtin:
+            meanings_en = list(builtin.get("meanings_en", []))
+        elif ext_entry:
+            meanings_en = list(ext_entry.get("meanings_en", []))
+
+        return {
+            "lemma": canonical_lemma,
+            "language": "de",
+            "reading": "",
+            "simplified": None,
+            "traditional": None,
+            "han_viet": None,
+            "level": level,
+            "pos": pos,
             "meanings_vi": meanings_vi,
             "meanings_en": meanings_en,
         }

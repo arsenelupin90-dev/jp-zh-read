@@ -17,6 +17,20 @@ import {
   SRSAlgorithm,
 } from '../../core';
 import { radius, spacing, ThemeColors, typography } from '../theme';
+import { PickerModal, PickerOption, PickerRow } from './PickerModal';
+
+const ALGO_OPTIONS: PickerOption<SRSAlgorithm>[] = [
+  {
+    value: 'fsrs',
+    label: 'FSRS-4.5 / 5',
+    description: 'Tối ưu trí nhớ hiện đại',
+  },
+  {
+    value: 'sm2',
+    label: 'SM-2 (Anki cổ điển)',
+    description: 'Hệ số dễ (Ease Factor)',
+  },
+];
 
 interface DeckOptionsFormProps {
   deck: Deck;
@@ -46,6 +60,7 @@ export function DeckOptionsForm({
   const [name, setName] = useState(deck.name);
   const [description, setDescription] = useState(deck.description);
   const [algorithm, setAlgorithm] = useState<SRSAlgorithm>(deck.config.algorithm);
+  const [algoPickerOpen, setAlgoPickerOpen] = useState(false);
   const [newCardsPerDay, setNewCardsPerDay] = useState(
     String(deck.config.newCardsPerDay)
   );
@@ -195,46 +210,17 @@ export function DeckOptionsForm({
         <Text style={[styles.sectionTitle, { color: theme.text }]}>
           Thuật toán lặp lại ngắt quãng (SRS)
         </Text>
-        <View style={styles.segmentRow}>
-          {(['fsrs', 'sm2'] as SRSAlgorithm[]).map((alg) => {
-            const active = algorithm === alg;
-            return (
-              <TouchableOpacity
-                key={alg}
-                activeOpacity={0.8}
-                onPress={() => setAlgorithm(alg)}
-                style={[
-                  styles.segmentBtn,
-                  {
-                    backgroundColor: active
-                      ? theme.primaryMuted
-                      : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentTitle,
-                    { color: active ? theme.primary : theme.text },
-                  ]}
-                >
-                  {alg === 'fsrs' ? 'FSRS-4.5 / 5' : 'SM-2 (Anki cổ điển)'}
-                </Text>
-                <Text
-                  style={[
-                    styles.segmentSub,
-                    { color: theme.textSecondary },
-                  ]}
-                >
-                  {alg === 'fsrs'
-                    ? 'Tối ưu trí nhớ hiện đại'
-                    : 'Hệ số dễ (Ease Factor)'}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <PickerRow
+          label="Thuật toán hiện tại"
+          description={
+            algorithm === 'fsrs'
+              ? 'Tối ưu trí nhớ hiện đại'
+              : 'Hệ số dễ (Ease Factor)'
+          }
+          valueLabel={algorithm === 'fsrs' ? 'FSRS-4.5 / 5' : 'SM-2'}
+          theme={theme}
+          onPress={() => setAlgoPickerOpen(true)}
+        />
       </View>
 
       {/* Daily limits */}
@@ -616,6 +602,16 @@ export function DeckOptionsForm({
           </Text>
         </TouchableOpacity>
       </View>
+
+      <PickerModal
+        visible={algoPickerOpen}
+        title="Chọn thuật toán SRS"
+        options={ALGO_OPTIONS}
+        selectedValue={algorithm}
+        theme={theme}
+        onSelect={(val) => setAlgorithm(val)}
+        onClose={() => setAlgoPickerOpen(false)}
+      />
     </View>
   );
 }

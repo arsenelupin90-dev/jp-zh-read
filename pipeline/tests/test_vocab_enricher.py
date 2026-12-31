@@ -592,3 +592,46 @@ def test_enrich_vocab_cli_parse_args_and_main(tmp_path: Path):
         ]
     )
     assert rc == 0
+
+
+def test_rebuild_manifest_from_packs_pins_enrichment_and_caps_news(tmp_path: Path):
+    from pipeline.src.packager import rebuild_manifest_from_packs
+
+    feed_dir = tmp_path / "feed"
+    packs_dir = feed_dir / "packs"
+    _write_gz_json(
+        packs_dir / f"{VOCAB_ENRICHMENT_PACK_ID}.json.gz",
+        {
+            "schema_version": SCHEMA_VERSION,
+            "pack_id": VOCAB_ENRICHMENT_PACK_ID,
+            "generated_at": "2026-12-31T02:43:00Z",
+            "articles": [],
+            "vocab": {
+                "ja:猫": _stub("猫", "ja", reading="ねこ", level="N5", meanings_vi=["mèo"], meanings_en=["cat"])
+            },
+        },
+    )
+    for day in range(1, 35):
+        date_str = f"2026-12-{day:02d}"
+        _write_gz_json(
+            packs_dir / f"pack_{date_str}.json.gz",
+            {
+                "schema_version": SCHEMA_VERSION,
+                "pack_id": f"pack_{date_str}",
+                "generated_at": f"{date_str}T02:00:00Z",
+                "articles": [],
+                "vocab": {},
+            },
+        )
+
+    manifest_path = rebuild_manifest_from_packs(feed_dir, max_packs_in_manifest=30)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    validate_manifest(manifest)
+
+    ids = [p["id"] for p in manifest["packs"]]
+    assert ids[0] == VOCAB_ENRICHMENT_PACK_ID
+    assert manifest["packs"][0]["date"] == "2026-12-31"
+    news_ids = ids[1:]
+    assert len(news_ids) == 30
+    assert news_ids[0] == "pack_2026-12-34"
+    assert news_ids[-1] == "pack_2026-12-05"

@@ -1,9 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
@@ -18,7 +16,9 @@ import {
   DEFAULT_STUDY_SWIPE_CONFIG,
   DEFAULT_STUDY_TAP_CONFIG,
   GEMINI_MODEL_OPTIONS,
+  resolveGeminiKeyList,
   type Deck,
+  type GeminiApiKeyEntry,
   type StorageStats,
   type StudySwipeAction,
   type StudySwipeConfig,
@@ -26,12 +26,31 @@ import {
 } from '../../src/core';
 import { useApp } from '../../src/ui/context/AppContext';
 import {
+  PickerModal,
+  PickerOption,
+  PickerRow,
+} from '../../src/ui/components/PickerModal';
+import {
   formatPublishedDate,
   radius,
   spacing,
   TTS_SPEEDS,
   typography,
 } from '../../src/ui/theme';
+
+function maskApiKey(raw: string): string {
+  const k = raw.trim();
+  if (k.length <= 8) return '••••••••';
+  return `${k.slice(0, 4)}...${k.slice(-4)}`;
+}
+
+type SettingsPickerKind =
+  | null
+  | 'ttsSpeed'
+  | 'deckJa'
+  | 'deckZh'
+  | 'deckDe'
+  | 'geminiModel';
 
 export default function SettingsScreen() {
   const {
@@ -48,18 +67,70 @@ export default function SettingsScreen() {
   } = useApp();
 
   const [feedUrlDraft, setFeedUrlDraft] = useState(settings.feedUrl);
-  const [geminiKeyDraft, setGeminiKeyDraft] = useState(settings.geminiApiKey);
-  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [newKeyLabel, setNewKeyLabel] = useState('');
+  const [newKeyDraft, setNewKeyDraft] = useState('');
+  const [showNewKey, setShowNewKey] = useState(false);
+  const [revealedKeyIds, setRevealedKeyIds] = useState<Record<string, boolean>>({});
   const [savedKeyNotice, setSavedKeyNotice] = useState(false);
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [decks, setDecks] = useState<Deck[]>([]);
   const [savedUrlNotice, setSavedUrlNotice] = useState(false);
+  const [activePicker, setActivePicker] = useState<SettingsPickerKind>(null);
   const [editingSwipeKey, setEditingSwipeKey] = useState<
     Exclude<keyof StudySwipeConfig, 'enabled'> | null
   >(null);
   const [editingTapKey, setEditingTapKey] = useState<
     'backTapLeft' | 'backTapCenter' | 'backTapRight' | null
   >(null);
+
+  const savedGeminiKeys = useMemo<GeminiApiKeyEntry[]>(
+    () => resolveGeminiKeyList(settings),
+    [settings]
+  );
+
+  const deckPickerOptions = useMemo<PickerOption<string>[]>(() => {
+    return [
+      { value: 'ask', label: 'Tự chọn mỗi lần' },
+      ...decks.map((d) => ({
+        value: d.id,
+        label: d.name,
+        description: d.description || undefined,
+      })),
+    ];
+  }, [decks]);
+
+  const ttsSpeedOptions = useMemo<PickerOption<string>[]>(
+    () =>
+      TTS_SPEEDS.map((spd) => ({
+        value: String(spd),
+        label: `${spd}x`,
+        description:
+          spd === 1.0
+            ? 'Tốc độ chuẩn'
+            : spd < 1.0
+              ? 'Chậm hơn để nghe rõ'
+              : 'Nhanh hơn để luyện phản xạ',
+      })),
+    []
+  );
+
+  const geminiModelOptions = useMemo<PickerOption<string>[]>(
+    () =>
+      GEMINI_MODEL_OPTIONS.map((m) => ({
+        value: m,
+        label: m === 'auto' ? 'Tự động (Khuyên dùng)' : m,
+        description:
+          m === 'auto'
+            ? 'Tự chọn model khả dụng tốt nhất cho key'
+            : undefined,
+      })),
+    []
+  );
+
+  const getDeckLabel = (deckId: string | undefined) => {
+    if (!deckId || deckId === 'ask') return 'Tự chọn mỗi lần';
+    return decks.find((d) => d.id === deckId)?.name ?? 'Tự chọn mỗi lần';
+  };
 
   const SWIPE_ACTION_LABELS: Record<StudySwipeAction, string> = {
     none: 'Tắt',
@@ -143,10 +214,6 @@ export default function SettingsScreen() {
     setFeedUrlDraft(settings.feedUrl);
   }, [settings.feedUrl]);
 
-  useEffect(() => {
-    setGeminiKeyDraft(settings.geminiApiKey);
-  }, [settings.geminiApiKey]);
-
   const loadStats = useCallback(async () => {
     if (!repo) return;
     const [s, d] = await Promise.all([repo.getStorageStats(), repo.getDecks()]);
@@ -170,15 +237,54 @@ export default function SettingsScreen() {
     setTimeout(() => setSavedUrlNotice(false), 2000);
   };
 
-  const handleSaveGeminiKey = async () => {
-    await updateSettings({ geminiApiKey: geminiKeyDraft.trim() });
+  const handleAddGeminiKey = async () => {
+    const cleanKey = newKeyDraft.trim();
+    if (!cleanKey) {
+      Alert.alert('Thiếu API Key', 'Vui lòng dán Gemini API key trước khi thêm.');
+      return;
+    }
+    if (savedGeminiKeys.some((entry) => entry.key === cleanKey)) {
+      Alert.alert('Key đã tồn tại', 'API key này đã có trong danh sách.');
+      return;
+    }
+    const nextIndex = savedGeminiKeys.length + 1;
+    const label = newKeyLabel.trim() || `Key ${nextIndex}`;
+    const entry: GeminiApiKeyEntry = {
+      id: `gkey_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      key: cleanKey,
+    };
+    const nextList = [...savedGeminiKeys, entry];
+    await updateSettings({
+      geminiApiKeys: nextList,
+      geminiApiKey: nextList[0]?.key ?? '',
+    });
+    setNewKeyLabel('');
+    setNewKeyDraft('');
+    setShowNewKey(false);
     setSavedKeyNotice(true);
     setTimeout(() => setSavedKeyNotice(false), 2000);
   };
 
-  const handleClearGeminiKey = async () => {
-    setGeminiKeyDraft('');
-    await updateSettings({ geminiApiKey: '' });
+  const handleDeleteGeminiKey = async (id: string, label: string) => {
+    Alert.alert('Xóa API Key?', `Xóa "${label}" khỏi danh sách xoay vòng?`, [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa',
+        style: 'destructive',
+        onPress: () => {
+          const nextList = savedGeminiKeys.filter((entry) => entry.id !== id);
+          void updateSettings({
+            geminiApiKeys: nextList,
+            geminiApiKey: nextList[0]?.key ?? '',
+          });
+        },
+      },
+    ]);
+  };
+
+  const toggleRevealKey = (id: string) => {
+    setRevealedKeyIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const handleManualSync = async () => {
@@ -480,38 +586,14 @@ export default function SettingsScreen() {
           </Text>
         </View>
         <Text style={[styles.rowSub, { color: theme.textMuted }]}>
-          Sử dụng giọng đọc offline tích hợp trên thiết bị (ja-JP, zh-CN, zh-TW).
+          Sử dụng giọng đọc offline tích hợp trên thiết bị (ja-JP, zh-CN, zh-TW, de-DE).
         </Text>
-        <View style={styles.pillRow}>
-          {TTS_SPEEDS.map((spd) => {
-            const active = Math.abs(settings.defaultTtsRate - spd) < 0.03;
-            return (
-              <TouchableOpacity
-                key={spd}
-                activeOpacity={0.75}
-                onPress={() => void updateSettings({ defaultTtsRate: spd })}
-                style={[
-                  styles.speedPill,
-                  {
-                    backgroundColor: active
-                      ? theme.primaryMuted
-                      : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.optionPillText,
-                    { color: active ? theme.primary : theme.textSecondary },
-                  ]}
-                >
-                  {spd}x
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <PickerRow
+          label="Tốc độ đọc"
+          valueLabel={`${settings.defaultTtsRate}x`}
+          theme={theme}
+          onPress={() => setActivePicker('ttsSpeed')}
+        />
       </View>
 
       {/* Default Anki Deck by Language */}
@@ -528,78 +610,28 @@ export default function SettingsScreen() {
           </Text>
         </View>
         <Text style={[styles.rowSub, { color: theme.textMuted }]}>
-          App tự nhận diện bài báo / truyện đang đọc là tiếng Nhật hay tiếng
-          Trung. Chọn bộ thẻ mặc định để thêm nhanh 1 chạm (hoặc vuốt lên) không
-          cần chọn lại.
+          App tự nhận diện ngôn ngữ bài báo / truyện đang đọc. Chọn bộ thẻ mặc
+          định để thêm nhanh 1 chạm (hoặc vuốt lên) không cần chọn lại.
         </Text>
 
-        <Text style={[styles.label, { color: theme.textSecondary, marginTop: 4 }]}>
-          Khi đọc tiếng Nhật (JA)
-        </Text>
-        <View style={styles.pillRow}>
-          {[{ id: 'ask', name: 'Tự chọn mỗi lần' }, ...decks].map((opt) => {
-            const active = (settings.defaultDeckIdJa || 'ask') === opt.id;
-            return (
-              <TouchableOpacity
-                key={`ja-${opt.id}`}
-                activeOpacity={0.75}
-                onPress={() => void updateSettings({ defaultDeckIdJa: opt.id })}
-                style={[
-                  styles.modelPill,
-                  {
-                    backgroundColor: active
-                      ? theme.primaryMuted
-                      : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.optionPillText,
-                    { color: active ? theme.primary : theme.textSecondary },
-                  ]}
-                >
-                  {opt.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <Text style={[styles.label, { color: theme.textSecondary, marginTop: 6 }]}>
-          Khi đọc tiếng Trung (ZH)
-        </Text>
-        <View style={styles.pillRow}>
-          {[{ id: 'ask', name: 'Tự chọn mỗi lần' }, ...decks].map((opt) => {
-            const active = (settings.defaultDeckIdZh || 'ask') === opt.id;
-            return (
-              <TouchableOpacity
-                key={`zh-${opt.id}`}
-                activeOpacity={0.75}
-                onPress={() => void updateSettings({ defaultDeckIdZh: opt.id })}
-                style={[
-                  styles.modelPill,
-                  {
-                    backgroundColor: active
-                      ? theme.primaryMuted
-                      : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.optionPillText,
-                    { color: active ? theme.primary : theme.textSecondary },
-                  ]}
-                >
-                  {opt.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <PickerRow
+          label="Tiếng Nhật (JA)"
+          valueLabel={getDeckLabel(settings.defaultDeckIdJa)}
+          theme={theme}
+          onPress={() => setActivePicker('deckJa')}
+        />
+        <PickerRow
+          label="Tiếng Trung (ZH)"
+          valueLabel={getDeckLabel(settings.defaultDeckIdZh)}
+          theme={theme}
+          onPress={() => setActivePicker('deckZh')}
+        />
+        <PickerRow
+          label="Tiếng Đức (DE)"
+          valueLabel={getDeckLabel(settings.defaultDeckIdDe)}
+          theme={theme}
+          onPress={() => setActivePicker('deckDe')}
+        />
       </View>
 
       {/* Customizable Study Touch Controls */}
@@ -654,40 +686,16 @@ export default function SettingsScreen() {
           <>
             <View style={styles.swipeList}>
               {TAP_FIELDS.map((field) => (
-                <TouchableOpacity
+                <PickerRow
                   key={field.key}
-                  activeOpacity={0.75}
+                  label={field.label}
+                  valueLabel={SWIPE_ACTION_LABELS[tapCfg[field.key]]}
+                  theme={theme}
                   onPress={() => {
                     setEditingSwipeKey(null);
                     setEditingTapKey(field.key);
                   }}
-                  style={[
-                    styles.swipeRow,
-                    {
-                      backgroundColor: theme.surfaceAlt,
-                      borderColor: theme.borderSubtle,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.swipeRowLabel, { color: theme.text }]}>
-                    {field.label}
-                  </Text>
-                  <View style={styles.swipeRowRight}>
-                    <Text
-                      style={[
-                        styles.swipeRowValue,
-                        { color: theme.primary },
-                      ]}
-                    >
-                      {SWIPE_ACTION_LABELS[tapCfg[field.key]]}
-                    </Text>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={15}
-                      color={theme.textMuted}
-                    />
-                  </View>
-                </TouchableOpacity>
+                />
               ))}
             </View>
 
@@ -762,40 +770,16 @@ export default function SettingsScreen() {
             </Text>
             <View style={styles.swipeList}>
               {SWIPE_FIELDS.filter((f) => f.face === 'front').map((field) => (
-                <TouchableOpacity
+                <PickerRow
                   key={field.key}
-                  activeOpacity={0.75}
+                  label={field.label}
+                  valueLabel={SWIPE_ACTION_LABELS[swipeCfg[field.key]]}
+                  theme={theme}
                   onPress={() => {
                     setEditingTapKey(null);
                     setEditingSwipeKey(field.key);
                   }}
-                  style={[
-                    styles.swipeRow,
-                    {
-                      backgroundColor: theme.surfaceAlt,
-                      borderColor: theme.borderSubtle,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.swipeRowLabel, { color: theme.text }]}>
-                    {field.label}
-                  </Text>
-                  <View style={styles.swipeRowRight}>
-                    <Text
-                      style={[
-                        styles.swipeRowValue,
-                        { color: theme.primary },
-                      ]}
-                    >
-                      {SWIPE_ACTION_LABELS[swipeCfg[field.key]]}
-                    </Text>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={15}
-                      color={theme.textMuted}
-                    />
-                  </View>
-                </TouchableOpacity>
+                />
               ))}
             </View>
 
@@ -809,40 +793,16 @@ export default function SettingsScreen() {
             </Text>
             <View style={styles.swipeList}>
               {SWIPE_FIELDS.filter((f) => f.face === 'back').map((field) => (
-                <TouchableOpacity
+                <PickerRow
                   key={field.key}
-                  activeOpacity={0.75}
+                  label={field.label}
+                  valueLabel={SWIPE_ACTION_LABELS[swipeCfg[field.key]]}
+                  theme={theme}
                   onPress={() => {
                     setEditingTapKey(null);
                     setEditingSwipeKey(field.key);
                   }}
-                  style={[
-                    styles.swipeRow,
-                    {
-                      backgroundColor: theme.surfaceAlt,
-                      borderColor: theme.borderSubtle,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.swipeRowLabel, { color: theme.text }]}>
-                    {field.label}
-                  </Text>
-                  <View style={styles.swipeRowRight}>
-                    <Text
-                      style={[
-                        styles.swipeRowValue,
-                        { color: theme.primary },
-                      ]}
-                    >
-                      {SWIPE_ACTION_LABELS[swipeCfg[field.key]]}
-                    </Text>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={15}
-                      color={theme.textMuted}
-                    />
-                  </View>
-                </TouchableOpacity>
+                />
               ))}
             </View>
 
@@ -884,27 +844,26 @@ export default function SettingsScreen() {
         <View style={styles.sectionHeader}>
           <Ionicons name="sparkles-outline" size={19} color={theme.primary} />
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
-            Phân tích câu chuyên sâu (Gemini AI — Tùy chọn)
+            Phân tích AI & Từ vựng (Gemini — Tùy chọn)
           </Text>
         </View>
 
         <Text style={[styles.rowSub, { color: theme.textMuted }]}>
-          Lấy API key miễn phí tại aistudio.google.com. Khi ấn giữ câu và chọn
-          phân tích sâu, kết quả AI được lưu vĩnh viễn offline trên SQLite để
-          không tốn lượt gọi lại.
+          Lấy API key miễn phí tại aistudio.google.com. Thêm không giới hạn key
+          — khi một key hết quota (HTTP 429), ứng dụng sẽ tự động xoay vòng sang
+          key tiếp theo. Mọi phân tích câu & từ vựng AI đều được lưu vĩnh viễn
+          offline trên SQLite.
         </Text>
 
-        <Text style={[styles.label, { color: theme.textSecondary }]}>
-          Gemini API Key
-        </Text>
-        <View style={styles.urlRow}>
+        {/* Add New Key Form */}
+        <View style={styles.addKeyBox}>
+          <Text style={[styles.label, { color: theme.textSecondary }]}>
+            Thêm Gemini API Key mới
+          </Text>
           <TextInput
-            value={geminiKeyDraft}
-            onChangeText={setGeminiKeyDraft}
-            autoCapitalize="none"
-            autoCorrect={false}
-            secureTextEntry={!showGeminiKey}
-            placeholder="AIza..."
+            value={newKeyLabel}
+            onChangeText={setNewKeyLabel}
+            placeholder={`Nhãn gợi nhớ (vd: Key ${savedGeminiKeys.length + 1}, Gmail phụ)`}
             placeholderTextColor={theme.textMuted}
             style={[
               styles.input,
@@ -915,87 +874,137 @@ export default function SettingsScreen() {
               },
             ]}
           />
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => setShowGeminiKey((v) => !v)}
-            style={[
-              styles.iconSquareBtn,
-              {
-                backgroundColor: theme.surfaceAlt,
-                borderColor: theme.borderSubtle,
-              },
-            ]}
-            accessibilityLabel={showGeminiKey ? 'Ẩn API key' : 'Hiện API key'}
-          >
-            <Ionicons
-              name={showGeminiKey ? 'eye-off-outline' : 'eye-outline'}
-              size={18}
-              color={theme.textSecondary}
+          <View style={styles.urlRow}>
+            <TextInput
+              value={newKeyDraft}
+              onChangeText={setNewKeyDraft}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry={!showNewKey}
+              placeholder="Dán API key (AIza...)"
+              placeholderTextColor={theme.textMuted}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: theme.surfaceAlt,
+                  color: theme.text,
+                  borderColor: theme.borderSubtle,
+                },
+              ]}
             />
-          </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setShowNewKey((v) => !v)}
+              style={[
+                styles.iconSquareBtn,
+                {
+                  backgroundColor: theme.surfaceAlt,
+                  borderColor: theme.borderSubtle,
+                },
+              ]}
+              accessibilityLabel={showNewKey ? 'Ẩn API key' : 'Hiện API key'}
+            >
+              <Ionicons
+                name={showNewKey ? 'eye-off-outline' : 'eye-outline'}
+                size={18}
+                color={theme.textSecondary}
+              />
+            </TouchableOpacity>
+          </View>
           <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => void handleSaveGeminiKey()}
-            style={[styles.saveSmallBtn, { backgroundColor: theme.primary }]}
+            activeOpacity={0.85}
+            onPress={() => void handleAddGeminiKey()}
+            style={[styles.addKeyBtn, { backgroundColor: theme.primary }]}
           >
-            <Text style={{ color: theme.primaryText, fontWeight: '700', fontSize: 13 }}>
-              {savedKeyNotice ? 'Đã lưu' : 'Lưu'}
+            <Ionicons name="add" size={18} color={theme.primaryText} />
+            <Text style={{ color: theme.primaryText, fontWeight: '700', fontSize: 13.5 }}>
+              {savedKeyNotice ? 'Đã thêm Key!' : 'Thêm Key'}
             </Text>
           </TouchableOpacity>
         </View>
 
-        {settings.geminiApiKey.trim().length > 0 ? (
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => void handleClearGeminiKey()}
-            style={styles.clearKeyRow}
-          >
-            <Ionicons name="trash-outline" size={14} color={theme.danger} />
-            <Text style={{ color: theme.danger, fontSize: 12.5, fontWeight: '600' }}>
-              Xóa API key đã lưu
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-
-        <Text style={[styles.label, { color: theme.textSecondary, marginTop: 2 }]}>
-          Model Gemini
+        {/* Saved Keys List */}
+        <Text style={[styles.label, { color: theme.textSecondary, marginTop: 4 }]}>
+          Danh sách API key đã lưu ({savedGeminiKeys.length})
         </Text>
-        <View style={styles.pillRow}>
-          {GEMINI_MODEL_OPTIONS.map((model) => {
-            const active = settings.geminiModel === model;
-            const label = model === 'auto' ? 'Tự động' : model;
-            return (
-              <TouchableOpacity
-                key={model}
-                activeOpacity={0.75}
-                onPress={() => void updateSettings({ geminiModel: model })}
-                style={[
-                  styles.modelPill,
-                  {
-                    backgroundColor: active
-                      ? theme.primaryMuted
-                      : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
+        {savedGeminiKeys.length === 0 ? (
+          <Text style={[styles.rowSub, { color: theme.textMuted, fontStyle: 'italic' }]}>
+            Chưa có API key nào. Chế độ phân tích câu offline vẫn hoạt động bình thường.
+          </Text>
+        ) : (
+          <View style={styles.keyList}>
+            {savedGeminiKeys.map((entry, idx) => {
+              const revealed = Boolean(revealedKeyIds[entry.id]);
+              return (
+                <View
+                  key={entry.id}
                   style={[
-                    styles.optionPillText,
-                    { color: active ? theme.primary : theme.textSecondary },
+                    styles.keyRow,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      borderColor: theme.borderSubtle,
+                    },
                   ]}
                 >
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        <Text style={[styles.rowSub, { color: theme.textMuted }]}>
-          Chế độ Tự động sẽ hỏi trực tiếp Gemini API để chọn model khả dụng tốt
-          nhất cho key của bạn (ưu tiên gemini-helium → gemini-3.8-flash →
-          gemini-3.5-flash-lite).
-        </Text>
+                  <View style={styles.keyRowInfo}>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.keyRowLabel, { color: theme.text }]}
+                    >
+                      #{idx + 1} · {entry.label}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      selectable={revealed}
+                      style={[styles.keyRowValue, { color: theme.textMuted }]}
+                    >
+                      {revealed ? entry.key : maskApiKey(entry.key)}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => toggleRevealKey(entry.id)}
+                    hitSlop={6}
+                    style={styles.keyRowAction}
+                    accessibilityLabel={revealed ? 'Ẩn key' : 'Hiện key'}
+                  >
+                    <Ionicons
+                      name={revealed ? 'eye-off-outline' : 'eye-outline'}
+                      size={18}
+                      color={theme.textSecondary}
+                    />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => void handleDeleteGeminiKey(entry.id, entry.label)}
+                    hitSlop={6}
+                    style={styles.keyRowAction}
+                    accessibilityLabel="Xóa key"
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={18}
+                      color={theme.danger}
+                    />
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+        )}
+
+        <PickerRow
+          label="Model Gemini"
+          valueLabel={
+            settings.geminiModel === 'auto'
+              ? 'Tự động'
+              : settings.geminiModel
+          }
+          description="Tự chọn model khả dụng tốt nhất cho key"
+          theme={theme}
+          onPress={() => setActivePicker('geminiModel')}
+          style={{ marginTop: spacing.xs }}
+        />
       </View>
 
       {/* Offline Storage Stats */}
@@ -1089,131 +1098,97 @@ export default function SettingsScreen() {
           Lần đồng bộ gần nhất: {formatLastSync(stats?.lastSyncAt ?? null)}
         </Text>
       </View>
-      <Modal
+      {/* Unified Picker Modals */}
+      <PickerModal
+        visible={activePicker === 'ttsSpeed'}
+        title="Tốc độ đọc TTS mặc định"
+        options={ttsSpeedOptions}
+        selectedValue={String(settings.defaultTtsRate)}
+        theme={theme}
+        onSelect={(val) =>
+          void updateSettings({ defaultTtsRate: Number(val) || 1.0 })
+        }
+        onClose={() => setActivePicker(null)}
+      />
+
+      <PickerModal
+        visible={activePicker === 'deckJa'}
+        title="Bộ thẻ mặc định · Tiếng Nhật (JA)"
+        options={deckPickerOptions}
+        selectedValue={settings.defaultDeckIdJa || 'ask'}
+        theme={theme}
+        onSelect={(val) => void updateSettings({ defaultDeckIdJa: val })}
+        onClose={() => setActivePicker(null)}
+      />
+
+      <PickerModal
+        visible={activePicker === 'deckZh'}
+        title="Bộ thẻ mặc định · Tiếng Trung (ZH)"
+        options={deckPickerOptions}
+        selectedValue={settings.defaultDeckIdZh || 'ask'}
+        theme={theme}
+        onSelect={(val) => void updateSettings({ defaultDeckIdZh: val })}
+        onClose={() => setActivePicker(null)}
+      />
+
+      <PickerModal
+        visible={activePicker === 'deckDe'}
+        title="Bộ thẻ mặc định · Tiếng Đức (DE)"
+        options={deckPickerOptions}
+        selectedValue={settings.defaultDeckIdDe || 'ask'}
+        theme={theme}
+        onSelect={(val) => void updateSettings({ defaultDeckIdDe: val })}
+        onClose={() => setActivePicker(null)}
+      />
+
+      <PickerModal
+        visible={activePicker === 'geminiModel'}
+        title="Chọn Model Gemini"
+        options={geminiModelOptions}
+        selectedValue={settings.geminiModel}
+        theme={theme}
+        onSelect={(val) => void updateSettings({ geminiModel: val })}
+        onClose={() => setActivePicker(null)}
+      />
+
+      <PickerModal
         visible={activeSwipeField !== null || activeTapField !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
+        title={
+          activeSwipeField
+            ? `${activeSwipeField.face === 'front' ? 'Mặt trước' : 'Mặt sau'} · ${activeSwipeField.label}`
+            : activeTapField
+              ? `Mặt sau · ${activeTapField.label}`
+              : ''
+        }
+        options={(activeSwipeField
+          ? activeSwipeField.face === 'front'
+            ? FRONT_SWIPE_ACTIONS
+            : BACK_SWIPE_ACTIONS
+          : BACK_SWIPE_ACTIONS
+        ).map((action) => ({
+          value: action,
+          label: SWIPE_ACTION_LABELS[action],
+        }))}
+        selectedValue={
+          activeSwipeField
+            ? swipeCfg[activeSwipeField.key]
+            : activeTapField
+              ? tapCfg[activeTapField.key]
+              : 'none'
+        }
+        theme={theme}
+        onSelect={(action) => {
+          if (activeSwipeField) {
+            updateSwipeField(activeSwipeField.key, action as StudySwipeAction);
+          } else if (activeTapField) {
+            updateTapField(activeTapField.key, action as StudySwipeAction);
+          }
+        }}
+        onClose={() => {
           setEditingSwipeKey(null);
           setEditingTapKey(null);
         }}
-      >
-        <View style={[styles.modalBackdrop, { backgroundColor: theme.backdrop }]}>
-          <Pressable
-            style={styles.modalDismiss}
-            onPress={() => {
-              setEditingSwipeKey(null);
-              setEditingTapKey(null);
-            }}
-          />
-          <View
-            style={[
-              styles.modalSheet,
-              {
-                backgroundColor: theme.surfaceElevated,
-                borderColor: theme.border,
-              },
-            ]}
-          >
-            <View style={[styles.modalHandle, { backgroundColor: theme.border }]} />
-            <Text style={[styles.modalTitle, { color: theme.text }]}>
-              {activeSwipeField
-                ? `${activeSwipeField.face === 'front' ? 'Mặt trước' : 'Mặt sau'} · ${activeSwipeField.label}`
-                : activeTapField
-                  ? `Mặt sau · ${activeTapField.label}`
-                  : ''}
-            </Text>
-            {activeSwipeField
-              ? (activeSwipeField.face === 'front'
-                  ? FRONT_SWIPE_ACTIONS
-                  : BACK_SWIPE_ACTIONS
-                ).map((action) => {
-                  const selected = swipeCfg[activeSwipeField.key] === action;
-                  return (
-                    <TouchableOpacity
-                      key={action}
-                      activeOpacity={0.75}
-                      onPress={() => {
-                        updateSwipeField(activeSwipeField.key, action);
-                        setEditingSwipeKey(null);
-                      }}
-                      style={[
-                        styles.modalOption,
-                        {
-                          backgroundColor: selected
-                            ? theme.primaryMuted
-                            : 'transparent',
-                          borderBottomColor: theme.divider,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.modalOptionText,
-                          {
-                            color: selected ? theme.primary : theme.text,
-                            fontWeight: selected ? '700' : '500',
-                          },
-                        ]}
-                      >
-                        {SWIPE_ACTION_LABELS[action]}
-                      </Text>
-                      {selected ? (
-                        <Ionicons
-                          name="checkmark"
-                          size={18}
-                          color={theme.primary}
-                        />
-                      ) : null}
-                    </TouchableOpacity>
-                  );
-                })
-              : activeTapField
-                ? BACK_SWIPE_ACTIONS.map((action) => {
-                    const selected = tapCfg[activeTapField.key] === action;
-                    return (
-                      <TouchableOpacity
-                        key={action}
-                        activeOpacity={0.75}
-                        onPress={() => {
-                          updateTapField(activeTapField.key, action);
-                          setEditingTapKey(null);
-                        }}
-                        style={[
-                          styles.modalOption,
-                          {
-                            backgroundColor: selected
-                              ? theme.primaryMuted
-                              : 'transparent',
-                            borderBottomColor: theme.divider,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.modalOptionText,
-                            {
-                              color: selected ? theme.primary : theme.text,
-                              fontWeight: selected ? '700' : '500',
-                            },
-                          ]}
-                        >
-                          {SWIPE_ACTION_LABELS[action]}
-                        </Text>
-                        {selected ? (
-                          <Ionicons
-                            name="checkmark"
-                            size={18}
-                            color={theme.primary}
-                          />
-                        ) : null}
-                      </TouchableOpacity>
-                    );
-                  })
-                : null}
-          </View>
-        </View>
-      </Modal>
+      />
     </ScrollView>
   );
 }
@@ -1277,6 +1252,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     alignSelf: 'flex-start',
+  },
+  addKeyBox: {
+    gap: spacing.xs + 2,
+    marginTop: 2,
+  },
+  addKeyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.md,
+  },
+  keyList: {
+    gap: spacing.xs + 2,
+  },
+  keyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  keyRowInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  keyRowLabel: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  keyRowValue: {
+    fontSize: 12,
+    fontFamily: 'monospace',
+  },
+  keyRowAction: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   switchRowPlain: {
     flexDirection: 'row',

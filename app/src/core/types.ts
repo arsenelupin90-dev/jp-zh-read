@@ -2,8 +2,8 @@
 // Locked Shared Data Contract (matches pipeline/manifest/pack)
 // ============================================================
 
-export type Language = 'ja' | 'zh';
-export type ScriptType = 'ja' | 'zh-Hans' | 'zh-Hant';
+export type Language = 'ja' | 'zh' | 'de';
+export type ScriptType = 'ja' | 'zh-Hans' | 'zh-Hant' | 'de';
 export type SourceId =
   | 'asahi'
   | 'jiji'
@@ -11,7 +11,8 @@ export type SourceId =
   | 'thepaper'
   | 'infzm'
   | 'zaobao'
-  | 'udn';
+  | 'udn'
+  | string;
 
 export type JLPTLevel = 'N5' | 'N4' | 'N3' | 'N2' | 'N1';
 export type HSKLevel =
@@ -22,7 +23,8 @@ export type HSKLevel =
   | 'HSK5'
   | 'HSK6'
   | 'HSK7-9';
-export type VocabLevel = JLPTLevel | HSKLevel;
+export type CEFRLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+export type VocabLevel = JLPTLevel | HSKLevel | CEFRLevel | null;
 
 export interface ManifestPackEntry {
   id: string;
@@ -74,11 +76,22 @@ export interface SentenceGrammarPoint {
   level?: string | null;
 }
 
+export interface AiExtractedVocab {
+  lemma: string;
+  reading?: string;
+  han_viet?: string;
+  level?: VocabLevel;
+  pos?: string;
+  meanings_vi: string[];
+  meanings_en: string[];
+}
+
 export interface SentenceAnalysis {
   reading_full: string;
   translation_vi: string;
   clauses: SentenceClause[];
   grammar_points: SentenceGrammarPoint[];
+  vocab_items?: AiExtractedVocab[];
   source: 'offline' | 'ai';
   updated_at?: string;
 }
@@ -539,6 +552,12 @@ export interface StudyQueueResult {
 
 export type HighlightMode = 'off' | 'level' | 'status';
 
+export interface GeminiApiKeyEntry {
+  id: string;
+  label: string;
+  key: string;
+}
+
 export interface AppSettings {
   feedUrl: string;
   autoSync: boolean;
@@ -551,11 +570,13 @@ export interface AppSettings {
   darkMode: boolean;
   lastSyncAt: string | null;
   geminiApiKey: string;
+  geminiApiKeys: GeminiApiKeyEntry[];
   geminiModel: string;
   bookServerUrl: string;
   readerFontSize: number;
   defaultDeckIdJa: string;
   defaultDeckIdZh: string;
+  defaultDeckIdDe: string;
   studySwipeConfig: StudySwipeConfig;
   studyTapConfig: StudyTapConfig;
 }
@@ -631,7 +652,7 @@ export interface SqliteFileCodec {
 // TTS Types
 // ============================================================
 
-export type TTSLanguageTag = 'ja-JP' | 'zh-CN' | 'zh-TW';
+export type TTSLanguageTag = 'ja-JP' | 'zh-CN' | 'zh-TW' | 'de-DE';
 
 export interface TTSPlayerState {
   isPlaying: boolean;
