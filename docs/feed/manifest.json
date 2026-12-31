@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-31T04:44:20Z",
+  "updated_at": "2026-12-31T05:42:53Z",
   "packs": [
     {
       "id": "pack_vocab_enrichment",
       "date": "2026-12-31",
       "url": "packs/pack_vocab_enrichment.json.gz",
-      "sha256": "a0ebdf30ccfe1882cb78d46eb661dc180c9a44bb77bd30c0cedaf892927a38e5",
+      "sha256": "703d61c230f5dd0a978a3d5e54904402076da419a24143cc4659effa703616a6",
       "article_count": 0,
-      "size_bytes": 585833,
+      "size_bytes": 588075,
       "languages": []
     },
     {
